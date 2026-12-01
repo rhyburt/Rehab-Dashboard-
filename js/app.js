@@ -1025,6 +1025,7 @@
       const sm = X.guessSlotMap(P.headers, T.slots);
       T.slots.forEach((s) => { imp.slots[s.k] = { l: sm[s.k] ? sm[s.k].l : null, r: sm[s.k] && !s.bilateral ? sm[s.k].r : null }; });
     }
+    imp.map.date = X.guessDateCol(P.headers, P.rows, imp.map.date);
     imp.dateOrder = X.guessDateOrder(col("date"));
     // pre-select this player's rows in multi-athlete exports
     imp.playerVal = "";

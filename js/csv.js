@@ -58,7 +58,12 @@
     if (!text.trim()) return { headers: [], rows: [], delimiter: ",", headerRow: 0 };
     const delimiter = detectDelimiter(text);
     const all = parseRows(text, delimiter);
-    let h = all.slice(0, 20).findIndex((r) => r.filter(Boolean).length >= 2 && r.some((c) => DATE_HEADERS.indexOf(norm(c)) >= 0 || /\bdate\b/.test(norm(c))));
+    // metadata lines like "Report date, 01/12/2026" also mention a date, so take the widest candidate row
+    let h = -1, hw = 0;
+    all.slice(0, 20).forEach((r, i) => {
+      const w = r.filter(Boolean).length;
+      if (w >= 2 && w > hw && r.some((c) => DATE_HEADERS.indexOf(norm(c)) >= 0 || /\bdate\b/.test(norm(c)))) { h = i; hw = w; }
+    });
     if (h < 0) h = all.findIndex((r) => r.filter(Boolean).length >= 2);
     if (h < 0) h = 0;
     const headers = (all[h] || []).map((c, i) => c || `Column ${i + 1}`);
@@ -87,8 +92,18 @@
     return dt.getUTCMonth() === m - 1 ? dt.toISOString().slice(0, 10) : null;
   };
   // order: "dmy" (UK) or "mdy" (US) for ambiguous 01/02/2026-style dates
+  // tidy the odd ways exports write dates: Excel's ="01/12/2026" or '01/12/2026, a weekday in front ("Mon 01/12/2026",
+  // "Tuesday, 1 December 2026"), ordinals ("1st Dec"), spaces round the separators ("01 / 12 / 2026"), time first
+  function cleanDate(s) {
+    let t = String(s == null ? "" : s).trim().replace(/^[='"]+|['"]+$/g, "").trim();
+    t = t.replace(/^\d{1,2}:\d{2}(:\d{2})?\s*(am|pm)?,?\s+/i, "");
+    t = t.replace(/^(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+/i, "");
+    t = t.replace(/(\d)(st|nd|rd|th)\b/gi, "$1");
+    t = t.replace(/(\d)\s*([-/.])\s*(?=\d)/g, "$1$2");
+    return t;
+  }
   function toDate(s, order) {
-    const t = String(s || "").trim();
+    const t = cleanDate(s);
     if (!t) return null;
     let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(t);
     if (m) return iso(+m[1], +m[2], +m[3]);
@@ -96,8 +111,10 @@
     if (m) return order === "mdy" ? iso(+m[3], +m[1], +m[2]) : iso(+m[3], +m[2], +m[1]);
     m = /^(\d{1,2})[\s-]+([a-z]{3,9})\.?[\s,-]+(\d{2,4})/i.exec(t);
     if (m && MONTHS[m[2].slice(0, 3).toLowerCase()]) return iso(+m[3], MONTHS[m[2].slice(0, 3).toLowerCase()], +m[1]);
-    m = /^([a-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{2,4})/i.exec(t);
+    m = /^([a-z]{3,9})\.?[\s-]+(\d{1,2}),?[\s-]+(\d{2,4})/i.exec(t);
     if (m && MONTHS[m[1].slice(0, 3).toLowerCase()]) return iso(+m[3], MONTHS[m[1].slice(0, 3).toLowerCase()], +m[2]);
+    m = /^((?:19|20)\d{2})(\d{2})(\d{2})$/.exec(t); // 20261201
+    if (m) return iso(+m[1], +m[2], +m[3]);
     if (/^\d{10}(\.\d+)?$/.test(t)) return new Date(Number(t) * 1000).toISOString().slice(0, 10); // Unix seconds
     if (/^\d{13}$/.test(t)) return new Date(Number(t)).toISOString().slice(0, 10); // Unix milliseconds
     if (/^\d{5}(\.\d+)?$/.test(t)) { // Excel serial date
@@ -110,12 +127,25 @@
   function guessDateOrder(values) {
     let dmy = 0, mdy = 0;
     values.forEach((v) => {
-      const m = /^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/.exec(String(v || "").trim());
+      const m = /^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/.exec(cleanDate(v));
       if (!m) return;
       if (+m[1] > 12) dmy++;
       if (+m[2] > 12) mdy++;
     });
     return mdy > dmy ? "mdy" : "dmy";
+  }
+  // keep the guessed date column if its values read as dates; otherwise (e.g. a "Day" column of weekday names was
+  // picked) switch to the column with the most readable dates
+  function guessDateCol(headers, rows, guess) {
+    const readable = (i) => {
+      let ok = 0, filled = 0;
+      rows.slice(0, 200).forEach((r) => { const v = r[i]; if (v == null || v === "") return; filled++; if (toDate(v) || toDate(v, "mdy")) ok++; });
+      return { ok, filled };
+    };
+    if (guess != null) { const g = readable(guess); if (g.ok && g.ok * 2 >= g.filled) return guess; }
+    let best = guess, bestOk = 0;
+    headers.forEach((h, i) => { const ok = readable(i).ok; if (ok > bestOk) { best = i; bestOk = ok; } });
+    return best;
   }
 
   // ------------------------------------------------------------------ column guessing
@@ -292,6 +322,6 @@
     return lines.join("\n");
   }
 
-  root.CSVImport = { parse, toNumber, toDate, guessDateOrder, GPS_FIELDS, guessGpsMap, guessSpeedUnit, guessSlotMap, guessTestCols, perfGroups, excludedCol, isExcluded, unzip, mergeCsv, norm };
+  root.CSVImport = { parse, toNumber, toDate, guessDateOrder, guessDateCol, GPS_FIELDS, guessGpsMap, guessSpeedUnit, guessSlotMap, guessTestCols, perfGroups, excludedCol, isExcluded, unzip, mergeCsv, norm };
   if (typeof module !== "undefined" && module.exports) module.exports = root.CSVImport;
 })(typeof window !== "undefined" ? window : globalThis);
