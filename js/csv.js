@@ -68,7 +68,31 @@
     if (h < 0) h = 0;
     const headers = (all[h] || []).map((c, i) => c || `Column ${i + 1}`);
     const rows = all.slice(h + 1).filter((r) => r.some((c) => c !== ""));
+    splitEmbeddedDates(headers, rows);
     return { headers, rows, delimiter, headerRow: h };
+  }
+
+  // some exports (e.g. Catapult session reports) have no date column and put the date in the name instead:
+  // "Carter Frost - 02/11/2026". Split it off into its own "Date" column, leaving the name in place.
+  const EMBEDDED = /^(.*?\S)\s+[-–—|]\s+(.+)$/;
+  function splitEmbeddedDates(headers, rows) {
+    if (headers.some((c) => DATE_HEADERS.indexOf(norm(c)) >= 0 || /\bdate\b/.test(norm(c)))) return;
+    headers.forEach((hd, i) => {
+      let filled = 0, hits = 0;
+      rows.forEach((r) => {
+        if (!r[i]) return;
+        filled++;
+        const m = EMBEDDED.exec(r[i]);
+        if (m && toDate(m[2])) hits++;
+      });
+      if (!hits || hits * 2 < filled) return;
+      headers.push("Date");
+      const di = headers.length - 1;
+      rows.forEach((r) => {
+        const m = EMBEDDED.exec(r[i] || "");
+        if (m && toDate(m[2])) { r[di] = m[2].trim(); r[i] = m[1].trim(); } else r[di] = "";
+      });
+    });
   }
 
   // ------------------------------------------------------------------ values
@@ -178,6 +202,7 @@
       headers.forEach((h, i) => {
         if (used.has(i)) return;
         if (f.key === "td" && /zone|band|per min|\/min|rate|hsr|sprint|high/.test(norm(h))) return;
+        if ((f.key === "td" || f.key === "hsr" || f.key === "sd") && /%|percent/i.test(h)) return;
         if (f.key === "player" && /session|drill/.test(norm(h))) return;
         const sc = headerScore(h, f.words);
         if (sc > bestScore) { best = i; bestScore = sc; }
