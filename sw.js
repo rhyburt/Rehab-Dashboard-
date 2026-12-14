@@ -1,6 +1,6 @@
 // Rehab Dashboard — service worker (offline app shell).
 // Bump CACHE on every release so installed copies pick up the new files.
-const CACHE = "rehabdash-v14";
+const CACHE = "rehabdash-v15";
 const PREFIX = "rehabdash-";
 const ASSETS = [
   "./",
