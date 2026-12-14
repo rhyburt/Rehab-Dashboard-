@@ -50,12 +50,13 @@
   const AVAIL = ["Unavailable — training & fixtures", "Modified / partial training (unavailable for fixtures)",
     "Modified / partial training (available for fixtures)", "Full training — not available for fixtures", "Available for selection"];
   // the single "Modified / partial training" option was split in two; old entries meant not playing
-  const OLD_MODIFIED = "modified / partial training";
-  const migrateAvail = (v) => (str(v).trim().toLowerCase() === OLD_MODIFIED ? AVAIL[1] : str(v));
+  // matches the old wording with any spacing/case, e.g. "Modified/Partial Training"
+  const isOldModified = (v) => /^\s*modified\s*\/\s*partial\s+training\s*$/i.test(str(v));
+  const migrateAvail = (v) => (isOldModified(v) ? AVAIL[1] : str(v));
   // saved availability lists: swap the old single option for the two new ones
   function migrateAvailList(list) {
     if (!Array.isArray(list)) return list;
-    const i = list.findIndex((v) => str(v).trim().toLowerCase() === OLD_MODIFIED);
+    const i = list.findIndex(isOldModified);
     if (i < 0) return list;
     const out = list.slice();
     out.splice(i, 1, ...[AVAIL[1], AVAIL[2]].filter((v) => out.indexOf(v) < 0));

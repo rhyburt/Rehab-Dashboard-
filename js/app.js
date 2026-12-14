@@ -1884,6 +1884,16 @@
   try { store.refreshIndex(); } catch (e) { /* keep going with the stored index */ }
   onRoute();
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
-    window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
+    // when an update takes over an already-controlled page, reload once so the new files show straight away
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || reloaded) return;
+      reloaded = true;
+      location.reload();
+    });
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch(() => {});
+    });
   }
 })();

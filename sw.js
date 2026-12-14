@@ -1,6 +1,6 @@
 // Rehab Dashboard — service worker (offline app shell).
 // Bump CACHE on every release so installed copies pick up the new files.
-const CACHE = "rehabdash-v17";
+const CACHE = "rehabdash-v18";
 const PREFIX = "rehabdash-";
 const ASSETS = [
   "./",
@@ -18,7 +18,7 @@ const ASSETS = [
 ];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 // Only remove this app's old caches — other apps on the same github.io origin keep theirs.
@@ -30,13 +30,15 @@ self.addEventListener("activate", (e) => {
   );
 });
 
+// Install and background refresh skip the browser's HTTP cache (GitHub Pages caches files for 10 minutes),
+// so a new release never fills the cache with the previous release's files.
 // Same-origin GET only (the app makes no other requests): answer from the cache straight away,
 // and refresh the cached copy from the network in the background so the next launch is up to date.
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET" || new URL(req.url).origin !== location.origin) return;
   const fresh = caches.open(CACHE).then((cache) =>
-    fetch(req).then((res) => {
+    fetch(req, { cache: "no-cache" }).then((res) => {
       if (res && res.ok) cache.put(req, res.clone());
       return res;
     })
