@@ -332,6 +332,10 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--blue-2); outline-o
 .chart .xtitle { font-size: 11px; fill: var(--mute); text-anchor: middle; }
 .chart .target { stroke: #5B6680; stroke-width: 1.4; stroke-dasharray: 6 5; }
 .chart .tlabel { font-size: 10.5px; fill: var(--ink-2); text-anchor: start; }
+.chart .vline { stroke: #2E8B57; stroke-width: 1.6; stroke-dasharray: 5 4; }
+.chart .vline.rtf { stroke: #006100; stroke-dasharray: 2 3; stroke-width: 2; }
+.chart .vline-lbl { font-size: 10px; font-weight: 700; fill: #2E8B57; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.chart .vline-lbl.rtf { fill: #006100; }
 .chart .hit { fill: transparent; cursor: crosshair; }
 .chart-empty {
   height: 170px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 10px;

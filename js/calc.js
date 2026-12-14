@@ -728,8 +728,12 @@
       const wk = weekOf(s.e.date, inj);
       return { date: s.d, label: fmtDate(s.d) + (wk == null ? "" : "   ·   wk " + wk), headline: headline(s.e), avail: str(s.e.avail) };
     });
+    // first day back in training (first green entry) and first day available for fixtures
+    const returnToTraining = earliest((e) => availGroup(e.avail) === "green");
+    const returnToFixtures = earliest((e) => /available for selection/i.test(str(e.avail)) || amberAvailable(e.avail));
     return {
       latest,
+      returnToTraining, returnToFixtures,
       availability: latest ? str(latest.avail) : "Not set — add an entry on the Status Log tab",
       headline: latest ? headline(latest) : "—",
       baseFocus, baseSince, baseSinceWk: wkOf(baseSince),

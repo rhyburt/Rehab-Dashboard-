@@ -196,7 +196,8 @@
     const W = 560, H = o.height || 250, m = { l: 54, r: 18, t: 16, b: 42 };
     const iw = W - m.l - m.r, ih = H - m.t - m.b;
     // x axis: fitted to the data; whole weeks are labelled one by one (every 2/5… on long ranges)
-    const xs = pts.map((p) => p[0]);
+    const vlines = (o.vlines || []).filter((v) => isNum(v.x));
+    const xs = pts.map((p) => p[0]).concat(vlines.map((v) => v.x));
     let xLo = Math.min(...xs), xHi = Math.max(...xs);
     let xStep;
     if (o.xAuto) xStep = niceStep(Math.max(xHi - xLo, 0.5) / 5);
@@ -238,6 +239,12 @@
       const ty = Y(o.target).toFixed(1);
       g += `<line x1="${m.l}" x2="${W - m.r}" y1="${ty}" y2="${ty}" class="target"/><text x="${m.l + 4}" y="${ty - 5}" class="tlabel">${esc(o.targetLabel || "target " + fmtAxis(o.target, o.kind))}</text>`;
     }
+    // vertical event markers (e.g. return to training / fixtures), labels staggered so close dates stay readable
+    vlines.forEach((v, vi) => {
+      const vx = X(v.x), xx = vx.toFixed(1), right = vx > m.l + iw * 0.62;
+      g += `<line x1="${xx}" x2="${xx}" y1="${m.t}" y2="${m.t + ih}" class="vline ${v.cls || ""}"><title>${esc(v.tip || v.label)}</title></line>` +
+        `<text x="${(vx + (right ? -4 : 4)).toFixed(1)}" y="${m.t + 10 + vi * 13}" class="vline-lbl ${v.cls || ""}"${right ? ' text-anchor="end"' : ""}>${esc(v.label)}</text>`;
+    });
     let marks = "", hits = "";
     series.forEach((s, si) => {
       const ci = s.ci != null ? s.ci : si;
@@ -273,6 +280,19 @@
     const out = [{ name: `${label} — on pitch`, ci, points: gc.weeks.map((w) => [w.wk, w.n ? w[key] : gap ? null : 0]) }];
     if (gc.ag.any) out.push({ name: `${label} — Alter-G`, ci, dash: true, connect: true, points: gc.ag.weeks.map((w) => [w.wk, w.n && w.has[key] ? w[key] : null]) });
     if (!gc.ag.any) out[0].name = label;
+    return out;
+  }
+
+  // Return to training / fixtures from the Status Log, placed inside their rehab week on the x axis
+  function returnLines(calc) {
+    const inj = C.dnum(player.profile.injuryDate), st = calc.status;
+    if (inj == null) return [];
+    const at = (d) => (d - inj) / 7 + 0.5; // week n spans n-0.5 … n+0.5 around its point
+    const out = [];
+    if (st.returnToTraining != null) out.push({ x: at(st.returnToTraining), cls: "rtt", label: "Return to training",
+      tip: `Return to training · ${C.fmtDate(st.returnToTraining)} · wk ${C.weekOf(C.isoFromNum(st.returnToTraining), player.profile.injuryDate)}` });
+    if (st.returnToFixtures != null) out.push({ x: at(st.returnToFixtures), cls: "rtf", label: "Return to fixtures",
+      tip: `Return to fixtures · ${C.fmtDate(st.returnToFixtures)} · wk ${C.weekOf(C.isoFromNum(st.returnToFixtures), player.profile.injuryDate)}` });
     return out;
   }
 
@@ -943,15 +963,15 @@
       <div class="scroll"><table class="tbl entry"><thead><tr><th>Date range / source</th>${C.GPS_METRICS.map((m) => `<th class="c">${esc(m.label)}</th>`).join("")}<th>Notes</th></tr></thead>
       <tbody><tr><td>${inText("gps.baseline.source", g.baseline.source, { ph: "e.g. 4-wk pre-injury avg", label: "Baseline source" })}</td>${C.GPS_METRICS.map((m) => `<td>${inNum(`gps.baseline.${m.key}`, g.baseline[m.key], { label: `Baseline ${m.label}` })}</td>`).join("")}<td>${inText("gps.baseline.notes", g.baseline.notes, { cls: "notes", label: "Notes" })}</td></tr></tbody></table></div>
     </section>`;
-    const weeks = gc.weeks;
+    const weeks = gc.weeks, vlines = returnLines(calc);
     const charts = `<section class="card">
       <h2 class="ttl">Weekly charts</h2>
       <div class="charts">
-        ${chart({ title: "Weekly total distance (m)", kind: "int", zero: true, legend: gc.ag.any, series: gpsSeries(gc, "td", "TD (m)", 0), empty: "No sessions logged yet", fmtTip: (v) => C.fmtInt(v) + " m" })}
-        ${chart({ title: "Weekly HSR & sprint distance (m)", kind: "int", zero: true, series: gpsSeries(gc, "hsr", "HSR (m)", 0).concat(gpsSeries(gc, "sd", "SD (m)", 1)), empty: "No sessions logged yet", fmtTip: (v) => C.fmtInt(v) + " m" })}
-        ${chart({ title: "Weekly top speed (m/s)", kind: "dec", legend: gc.ag.any, series: gpsSeries(gc, "top", "Top speed (m/s)", 0, true), empty: "No sessions logged yet", fmtTip: (v) => C.fmt1(v) + " m/s" })}
+        ${chart({ title: "Weekly total distance (m)", kind: "int", zero: true, legend: gc.ag.any, vlines, series: gpsSeries(gc, "td", "TD (m)", 0), empty: "No sessions logged yet", fmtTip: (v) => C.fmtInt(v) + " m" })}
+        ${chart({ title: "Weekly HSR & sprint distance (m)", kind: "int", zero: true, vlines, series: gpsSeries(gc, "hsr", "HSR (m)", 0).concat(gpsSeries(gc, "sd", "SD (m)", 1)), empty: "No sessions logged yet", fmtTip: (v) => C.fmtInt(v) + " m" })}
+        ${chart({ title: "Weekly top speed (m/s)", kind: "dec", legend: gc.ag.any, vlines, series: gpsSeries(gc, "top", "Top speed (m/s)", 0, true), empty: "No sessions logged yet", fmtTip: (v) => C.fmt1(v) + " m/s" })}
       </div>
-      <p class="fine">Solid lines = true on-pitch sessions; dashed lines = Alter-G sessions. % of baseline, the GPS exit criteria and the Dashboard chips use on-pitch sessions only. Lines stop at the latest logged week; a week with no on-pitch sessions plots as 0 (top speed leaves a gap).</p>
+      <p class="fine">Solid lines = true on-pitch sessions; dashed lines = Alter-G sessions. Green vertical lines mark the return to training (first full-training or available entry) and the return to fixtures (first entry available for fixtures) from the Status Log. % of baseline, the GPS exit criteria and the Dashboard chips use on-pitch sessions only. Lines stop at the latest logged week; a week with no on-pitch sessions plots as 0 (top speed leaves a gap).</p>
     </section>`;
     const pctCell = (v) => `<td class="c ${ratioClass(v, 1, 0.8)}">${esc(C.fmtPct(v))}</td>`;
     const ratio = (w, k) => (w.n && isNum(g.baseline[k]) && g.baseline[k] !== 0 ? w[k] / g.baseline[k] : null);
