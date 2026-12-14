@@ -11,6 +11,7 @@
 
   // ================================================================== storage
   const KEY_INDEX = "rehabdash_index", KEY_PLAYER = "rehabdash_p_", KEY_LISTS = "rehabdash_lists";
+  const INDEX_V = 2; // bump when index entries need recomputing (2: modified training split by fixture availability)
   const store = {
     getIndex() { try { return JSON.parse(localStorage.getItem(KEY_INDEX) || "[]"); } catch (e) { return []; } },
     setIndex(a) { localStorage.setItem(KEY_INDEX, JSON.stringify(a)); },
@@ -31,7 +32,7 @@
     // recompute index entries saved by older versions (they lack the board fields)
     refreshIndex() {
       const idx = store.getIndex();
-      if (!idx.some((e) => !("group" in e))) return;
+      if (!idx.some((e) => e.v !== INDEX_V)) return;
       idx.forEach((e) => { const p = store.load(e.id); if (p) Object.assign(e, indexEntry(p)); });
       store.setIndex(idx);
     },
@@ -39,7 +40,7 @@
       const d = C.DEFAULT_LISTS;
       try {
         const l = JSON.parse(localStorage.getItem(KEY_LISTS) || "null") || {};
-        return { availability: cleanList(l.availability, d.availability), focus: cleanList(l.focus, d.focus), sessionTypes: cleanList(l.sessionTypes, d.sessionTypes) };
+        return { availability: cleanList(C.migrateAvailList(l.availability), d.availability), focus: cleanList(l.focus, d.focus), sessionTypes: cleanList(l.sessionTypes, d.sessionTypes) };
       } catch (e) { return JSON.parse(JSON.stringify(d)); }
     },
     setLists(l) { localStorage.setItem(KEY_LISTS, JSON.stringify(l)); },
@@ -49,7 +50,7 @@
   function indexEntry(p) {
     const c = C.calcPlayer(p);
     return {
-      id: p.id, name: p.profile.name, position: p.profile.position, injury: p.profile.injury, injuryDate: p.profile.injuryDate,
+      v: INDEX_V, id: p.id, name: p.profile.name, position: p.profile.position, injury: p.profile.injury, injuryDate: p.profile.injuryDate,
       availability: c.status.latest ? c.status.availability : "",
       regions: c.ticked.map((r) => ({ r, phase: c.regions[r].currentPhase, cleared: c.regions[r].clearedText, n: c.regions[r].clearedCount })),
       group: c.status.group, groupSince: c.status.groupSince, rttDate: c.status.rttDate, stage: c.status.stage, rtpDate: p.profile.rtpDate,
@@ -99,9 +100,10 @@
   }
   function availClass(s) {
     const t = String(s || "").toLowerCase();
+    if (t.indexOf("modified") >= 0 || t.indexOf("partial") >= 0) return "warn";
     if (t.indexOf("unavailable") >= 0) return "bad";
     if (t.indexOf("available for selection") >= 0 || t.indexOf("full training") >= 0) return "good";
-    if (t.indexOf("modified") >= 0 || t.indexOf("partial") >= 0 || t.indexOf("not available") >= 0) return "warn";
+    if (t.indexOf("not available") >= 0) return "warn";
     return "";
   }
   function ratioClass(v, good, warn) {
@@ -365,7 +367,7 @@
     // board sections in order: red, amber, then green split into its two stages (return to training, then available)
     const sectionOf = (e) => (e.group === "green" ? (e.stage === 2 ? "avail" : "rtt") : e.group || "");
     const GROUPS = [["red", "red", "Unavailable", "Unavailable for training and fixtures"],
-      ["amber", "amber", "Modified training", "Modified / partial training"],
+      ["amber", "amber", "Modified training", "Modified / partial training (available for fixtures listed first)"],
       ["rtt", "green", "Return to training", "Full training, not yet available for fixtures"],
       ["avail", "green", "Available for selection", "Available for fixtures"],
       ["", "none", "Status not set", "No Status Log entry yet"]];
@@ -418,7 +420,7 @@
     return `<div class="lib-head"><h1>Settings</h1><p class="sub">Dropdown lists shared by every player on this device</p></div>
       <section class="card">
         <h2 class="ttl">Dropdown lists</h2>
-        <p class="fine">One item per line. You can reword items, but keep the order. The dashboard treats a focus starting with “Pitch” as running volume. It colours availability that mentions “Unavailable” red, “Modified” or “partial” amber, and “Full training” or “Available for selection” green.</p>
+        <p class="fine">One item per line. You can reword items, but keep the order. The dashboard treats a focus starting with “Pitch” as running volume. It colours availability that mentions “Modified” or “partial” amber (whether or not it says unavailable for fixtures), otherwise “Unavailable” red, and “Full training” or “Available for selection” green.</p>
         <div class="grid-3">
           <label class="field"><span>Availability</span>${inArea("@lists.availability", lists.availability.join("\n"), { kind: "lines", rows: 6 })}</label>
           <label class="field"><span>Current focus (base)</span>${inArea("@lists.focus", lists.focus.join("\n"), { kind: "lines", rows: 6 })}</label>
@@ -1589,7 +1591,7 @@
       confirmModal("Restore from backup?", msg, "Restore", () => {
         try {
           players.forEach((p) => store.save(p));
-          if (data.lists) { lists = { availability: cleanList(data.lists.availability, C.DEFAULT_LISTS.availability), focus: cleanList(data.lists.focus, C.DEFAULT_LISTS.focus), sessionTypes: cleanList(data.lists.sessionTypes, C.DEFAULT_LISTS.sessionTypes) }; store.setLists(lists); }
+          if (data.lists) { lists = { availability: cleanList(C.migrateAvailList(data.lists.availability), C.DEFAULT_LISTS.availability), focus: cleanList(data.lists.focus, C.DEFAULT_LISTS.focus), sessionTypes: cleanList(data.lists.sessionTypes, C.DEFAULT_LISTS.sessionTypes) }; store.setLists(lists); }
           toast(`Restored ${players.length} player(s).`);
         } catch (err) { toast("Restore failed: this browser's storage may be full."); }
         if (route.page === "player" && player) player = store.load(player.id) || player;
