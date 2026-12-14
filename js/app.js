@@ -11,6 +11,7 @@
 
   // ================================================================== storage
   const KEY_INDEX = "rehabdash_index", KEY_PLAYER = "rehabdash_p_", KEY_LISTS = "rehabdash_lists";
+  const INDEX_V = 2; // bump when index entries need recomputing (2: modified training split by fixture availability)
   const store = {
     getIndex() { try { return JSON.parse(localStorage.getItem(KEY_INDEX) || "[]"); } catch (e) { return []; } },
     setIndex(a) { localStorage.setItem(KEY_INDEX, JSON.stringify(a)); },
@@ -31,7 +32,7 @@
     // recompute index entries saved by older versions (they lack the board fields)
     refreshIndex() {
       const idx = store.getIndex();
-      if (!idx.some((e) => !("group" in e))) return;
+      if (!idx.some((e) => e.v !== INDEX_V)) return;
       idx.forEach((e) => { const p = store.load(e.id); if (p) Object.assign(e, indexEntry(p)); });
       store.setIndex(idx);
     },
@@ -39,7 +40,7 @@
       const d = C.DEFAULT_LISTS;
       try {
         const l = JSON.parse(localStorage.getItem(KEY_LISTS) || "null") || {};
-        return { availability: cleanList(l.availability, d.availability), focus: cleanList(l.focus, d.focus), sessionTypes: cleanList(l.sessionTypes, d.sessionTypes) };
+        return { availability: cleanList(C.migrateAvailList(l.availability), d.availability), focus: cleanList(l.focus, d.focus), sessionTypes: cleanList(l.sessionTypes, d.sessionTypes) };
       } catch (e) { return JSON.parse(JSON.stringify(d)); }
     },
     setLists(l) { localStorage.setItem(KEY_LISTS, JSON.stringify(l)); },
@@ -49,7 +50,7 @@
   function indexEntry(p) {
     const c = C.calcPlayer(p);
     return {
-      id: p.id, name: p.profile.name, position: p.profile.position, injury: p.profile.injury, injuryDate: p.profile.injuryDate,
+      v: INDEX_V, id: p.id, name: p.profile.name, position: p.profile.position, injury: p.profile.injury, injuryDate: p.profile.injuryDate,
       availability: c.status.latest ? c.status.availability : "",
       regions: c.ticked.map((r) => ({ r, phase: c.regions[r].currentPhase, cleared: c.regions[r].clearedText, n: c.regions[r].clearedCount })),
       group: c.status.group, groupSince: c.status.groupSince, rttDate: c.status.rttDate, stage: c.status.stage, rtpDate: p.profile.rtpDate,
@@ -99,9 +100,10 @@
   }
   function availClass(s) {
     const t = String(s || "").toLowerCase();
+    if (t.indexOf("modified") >= 0 || t.indexOf("partial") >= 0) return "warn";
     if (t.indexOf("unavailable") >= 0) return "bad";
-    if (t.indexOf("available for selection") >= 0) return "good";
-    if (t.indexOf("modified") >= 0 || t.indexOf("not available") >= 0) return "warn";
+    if (t.indexOf("available for selection") >= 0 || t.indexOf("full training") >= 0) return "good";
+    if (t.indexOf("not available") >= 0) return "warn";
     return "";
   }
   function ratioClass(v, good, warn) {
@@ -358,23 +360,22 @@
       </article>`;
     };
     const active = idx.filter((e) => !e.archivedOn), archived = idx.filter((e) => e.archivedOn);
-    // most advanced first: furthest stage (available > return to training), most phases cleared, then longest in rehab
+    // most advanced first: most phases cleared, then longest in rehab
     const progress = (e) => Math.max(0, ...(e.regions || []).map((r) => r.n || 0));
     const order = (a, b) => (b.stage || 0) - (a.stage || 0) || progress(b) - progress(a) ||
       (C.dnum(a.injuryDate) || 1e9) - (C.dnum(b.injuryDate) || 1e9) || String(a.name).localeCompare(String(b.name));
-    const GROUPS = [["red", "Unavailable", "Unavailable for training and fixtures"], ["amber", "Modified training", "Modified / partial training"],
-      ["green", "Return to training", "Full training, then available for selection"], ["", "Status not set", "No Status Log entry yet"]];
-    const sections = active.length ? GROUPS.map(([g, title, sub]) => {
-      const list = active.filter((e) => (e.group || "") === g).sort(order);
-      if (!g && !list.length) return "";
-      let body = list.map(card).join("");
-      if (g === "green" && list.length) {
-        // two stages, in sequence
-        const rtt = list.filter((e) => e.stage !== 2), avail = list.filter((e) => e.stage === 2);
-        body = (avail.length ? `<div class="stage-h">Available for selection</div>${avail.map(card).join("")}` : "") +
-          (rtt.length ? `<div class="stage-h">Full training — not yet available for fixtures</div>${rtt.map(card).join("")}` : "");
-      }
-      return `<section class="grp grp-${g || "none"}"><div class="grp-h"><span class="grp-dot"></span><h3>${esc(title)}</h3><span class="grp-n">${list.length}</span><span class="grp-sub">${esc(sub)}</span></div>
+    // board sections in order: red, amber, then green split into its two stages (return to training, then available)
+    const sectionOf = (e) => (e.group === "green" ? (e.stage === 2 ? "avail" : "rtt") : e.group || "");
+    const GROUPS = [["red", "red", "Unavailable", "Unavailable for training and fixtures"],
+      ["amber", "amber", "Modified training", "Modified / partial training (available for fixtures listed first)"],
+      ["rtt", "green", "Return to training", "Full training, not yet available for fixtures"],
+      ["avail", "green", "Available for selection", "Available for fixtures"],
+      ["", "none", "Status not set", "No Status Log entry yet"]];
+    const sections = active.length ? GROUPS.map(([key, colour, title, sub]) => {
+      const list = active.filter((e) => sectionOf(e) === key).sort(order);
+      if (!key && !list.length) return "";
+      const body = list.map(card).join("");
+      return `<section class="grp grp-${colour}"><div class="grp-h"><span class="grp-dot"></span><h3>${esc(title)}</h3><span class="grp-n">${list.length}</span><span class="grp-sub">${esc(sub)}</span></div>
         <div class="plist">${body || `<p class="grp-empty">No players</p>`}</div></section>`;
     }).join("") : `<div class="empty"><div class="empty-ico">＋</div><h2>${archived.length ? "No players in rehab" : "No players yet"}</h2><p>${archived.length ? "Everyone is archived. Add a new player when someone gets injured." : "Add a player, or load the worked example from the spreadsheet to see how everything fits together."}</p></div>`;
     // back in training: every green player, counted from the first day of their current green spell
@@ -419,7 +420,7 @@
     return `<div class="lib-head"><h1>Settings</h1><p class="sub">Dropdown lists shared by every player on this device</p></div>
       <section class="card">
         <h2 class="ttl">Dropdown lists</h2>
-        <p class="fine">One item per line. You can reword items, but keep the order. The dashboard treats a focus starting with “Pitch” as running volume. It colours availability that mentions “Unavailable” red, “Modified” or “not available” amber, and “Available for selection” green.</p>
+        <p class="fine">One item per line. You can reword items, but keep the order. The dashboard treats a focus starting with “Pitch” as running volume. It colours availability that mentions “Modified” or “partial” amber (whether or not it says unavailable for fixtures), otherwise “Unavailable” red, and “Full training” or “Available for selection” green.</p>
         <div class="grid-3">
           <label class="field"><span>Availability</span>${inArea("@lists.availability", lists.availability.join("\n"), { kind: "lines", rows: 6 })}</label>
           <label class="field"><span>Current focus (base)</span>${inArea("@lists.focus", lists.focus.join("\n"), { kind: "lines", rows: 6 })}</label>
@@ -996,6 +997,20 @@
     const blk = player.regions[region].blocks[block];
     return { region, block, blk, slots: blk.slots.map((s, k) => ({ k, name: s.name, bilateral: !!s.bilateral })).filter((s) => !C.isSpare(s.name)) };
   }
+  // the test name the file gives a slot (from its L / score column, else its R column), or "" when unmapped
+  function fileSlotName(imp, k) {
+    const c = (imp.slots && imp.slots[k]) || {}, i = c.l != null ? c.l : c.r;
+    return i == null || !imp.P || imp.P.headers[i] == null ? "" : X.slotNameFromHeader(imp.P.headers[i]);
+  }
+  // slots whose preset name differs from the name in the file, and so will be renamed on import (unless unticked)
+  function slotRenames(T, imp) {
+    const out = {};
+    T.slots.forEach((sl) => {
+      const n = fileSlotName(imp, sl.k);
+      if (n && normName(n) !== normName(sl.name) && (imp.useName || {})[sl.k] !== false) out[sl.k] = n;
+    });
+    return out;
+  }
   // (re)parse when the pasted text changes, and take fresh guesses at the columns
   function ensureParsed() {
     const imp = ui.imp;
@@ -1022,7 +1037,9 @@
       const g = X.guessGpsMap(P.headers);
       imp.map = { date: g.date, player: g.player, notes: g.notes };
       imp.slots = {};
+      imp.useName = {};
       const sm = X.guessSlotMap(P.headers, T.slots);
+      T.slots.forEach((s) => { imp.useName[s.k] = true; });
       T.slots.forEach((s) => { imp.slots[s.k] = { l: sm[s.k] ? sm[s.k].l : null, r: sm[s.k] && !s.bilateral ? sm[s.k].r : null }; });
     }
     imp.map.date = X.guessDateCol(P.headers, P.rows, imp.map.date);
@@ -1153,9 +1170,15 @@
           <label class="field"><span>Date *</span>${sel("@ui.imp.map.date", imp.map.date, "Date column")}</label>
           <label class="field"><span>Player name</span>${sel("@ui.imp.map.player", imp.map.player, "Player column")}</label>
           <label class="field"><span>Notes</span>${sel("@ui.imp.map.notes", imp.map.notes, "Notes column")}</label></div>
-        <div class="scroll"><table class="tbl entry imp-slots"><thead><tr><th>Test</th><th>L column (or score)</th><th>R column</th></tr></thead><tbody>
-        ${T.slots.map((sl) => `<tr><td class="b">${esc(sl.name)}</td><td>${sel(`@ui.imp.slots.${sl.k}.l`, (imp.slots[sl.k] || {}).l, `${sl.name} left`)}</td><td>${sl.bilateral ? `<span class="mute">— bilateral</span>` : sel(`@ui.imp.slots.${sl.k}.r`, (imp.slots[sl.k] || {}).r, `${sl.name} right`)}</td></tr>`).join("")}
-        </tbody></table></div>`;
+        <div class="scroll"><table class="tbl entry imp-slots"><thead><tr><th>Test</th><th>L column (or score)</th><th>R column</th><th>Name in the file</th></tr></thead><tbody>
+        ${T.slots.map((sl) => {
+          const fn = fileSlotName(imp, sl.k), differs = fn && normName(fn) !== normName(sl.name);
+          const nameCell = differs ? `<label class="tick small">${inCheck(`@ui.imp.useName.${sl.k}`, (imp.useName || {})[sl.k] !== false, { label: `Rename ${sl.name} to ${fn}` })}<span>Rename to “${esc(fn)}”</span></label>`
+            : fn ? `<span class="mute">Same</span>` : "";
+          return `<tr><td class="b">${esc(sl.name)}</td><td>${sel(`@ui.imp.slots.${sl.k}.l`, (imp.slots[sl.k] || {}).l, `${sl.name} left`)}</td><td>${sl.bilateral ? `<span class="mute">— bilateral</span>` : sel(`@ui.imp.slots.${sl.k}.r`, (imp.slots[sl.k] || {}).r, `${sl.name} right`)}</td><td>${nameCell}</td></tr>`;
+        }).join("")}
+        </tbody></table></div>
+        <p class="fine">Test names start from the presets. When the file names a test differently, the test takes the file's name on import (untick to keep the preset).</p>`;
     }
     const names = imp.map.player == null ? [] : Array.from(new Set(P.rows.map((r) => r[imp.map.player]).filter(Boolean))).sort();
     const who = names.length ? `<label class="field"><span>Rows for player</span>${inSel("@ui.imp.playerVal", imp.playerVal, [{ v: "", t: `All rows (${names.length} names)` }].concat(names))}</label>` : "";
@@ -1220,6 +1243,8 @@
       });
       sortByDate(player.perf.rows);
     } else {
+      const ren = slotRenames(T, imp);
+      Object.keys(ren).forEach((k) => { T.blk.slots[k].name = ren[k]; });
       res.rows.forEach((r) => {
         let row = T.blk.rows.find((x) => x.date === r.date);
         if (row) merged++; else { row = C.newBlockRow(r.date); row.notes = r.notes || "Imported from CSV"; T.blk.rows.push(row); added++; }
@@ -1567,7 +1592,7 @@
       confirmModal("Restore from backup?", msg, "Restore", () => {
         try {
           players.forEach((p) => store.save(p));
-          if (data.lists) { lists = { availability: cleanList(data.lists.availability, C.DEFAULT_LISTS.availability), focus: cleanList(data.lists.focus, C.DEFAULT_LISTS.focus), sessionTypes: cleanList(data.lists.sessionTypes, C.DEFAULT_LISTS.sessionTypes) }; store.setLists(lists); }
+          if (data.lists) { lists = { availability: cleanList(C.migrateAvailList(data.lists.availability), C.DEFAULT_LISTS.availability), focus: cleanList(data.lists.focus, C.DEFAULT_LISTS.focus), sessionTypes: cleanList(data.lists.sessionTypes, C.DEFAULT_LISTS.sessionTypes) }; store.setLists(lists); }
           toast(`Restored ${players.length} player(s).`);
         } catch (err) { toast("Restore failed: this browser's storage may be full."); }
         if (route.page === "player" && player) player = store.load(player.id) || player;

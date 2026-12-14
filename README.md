@@ -39,9 +39,10 @@ The Players page groups every active player by their **latest Status Log entry**
 
 - 🔴 **Unavailable**: unavailable for training and fixtures
 - 🟠 **Modified training**: modified / partial training
-- 🟢 **Return to training**: full training (not yet available for fixtures), then available for selection
+- 🟢 **Return to training**: full training, not yet available for fixtures
+- 🟢 **Available for selection**: available for fixtures
 
-Within each group, the most advanced players come first: available for selection before full training, then the most phases cleared, then the longest in rehab. Each card shows the week of rehab, how long the player has been in that colour, their phases and the expected RTP. Add a new Status Log entry and the player moves group automatically.
+Within each group, the most advanced players come first: the most phases cleared, then the longest in rehab. Each card shows the week of rehab, how long the player has been in that colour, their phases and the expected RTP. Add a new Status Log entry and the player moves group automatically.
 
 **Back in training: first 12 weeks**, at the bottom, lists every green player with a progress bar counted from the first day of their current green spell. After 12 weeks they show "12 weeks complete" with an Archive button.
 
@@ -52,7 +53,7 @@ When a player has returned to play, use **Archive** on their card (or **Archive 
 ## Importing from CSV
 
 - **GPS tab → Import CSV:** session exports from Catapult, STATSports and similar. The app finds the header row and matches columns such as date, player, total distance, HSR, sprint distance, accelerations, decelerations and max speed. It filters a squad export to this player, converts km/h to m/s, can combine one-row-per-drill exports into one session per day, can mark the rows as Alter-G, and skips sessions that are already logged.
-- **Region tab → each test block → Import CSV:** force-plate or testing-software exports. Columns are matched to the block's tests by name, with left and right read from headings such as "Left", "L" or "Right". A date that's already in the table fills in that row instead of adding a duplicate.
+- **Region tab → each test block → Import CSV:** force-plate or testing-software exports. Columns are matched to the block's tests by name, with left and right read from headings such as "Left", "L" or "Right". A date that's already in the table fills in that row instead of adding a duplicate. Test names start from the presets; when the file names a test differently, the test takes the file's name on import (untick "Rename to …" to keep the preset).
 
 Paste the data (straight from Excel works too) or choose a .csv file. The file is read on the device and never uploaded. Check the column matches and the preview before importing.
 

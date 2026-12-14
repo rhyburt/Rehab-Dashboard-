@@ -47,8 +47,20 @@
     { measure: "Top Speed (m/s) — % of baseline", goal: "≥ 95% baseline" },
   ];
 
-  const AVAIL = ["Unavailable — training & fixtures", "Modified / partial training",
-    "Full training — not available for fixtures", "Available for selection"];
+  const AVAIL = ["Unavailable — training & fixtures", "Modified / partial training (unavailable for fixtures)",
+    "Modified / partial training (available for fixtures)", "Full training — not available for fixtures", "Available for selection"];
+  // the single "Modified / partial training" option was split in two; old entries meant not playing
+  const OLD_MODIFIED = "modified / partial training";
+  const migrateAvail = (v) => (str(v).trim().toLowerCase() === OLD_MODIFIED ? AVAIL[1] : str(v));
+  // saved availability lists: swap the old single option for the two new ones
+  function migrateAvailList(list) {
+    if (!Array.isArray(list)) return list;
+    const i = list.findIndex((v) => str(v).trim().toLowerCase() === OLD_MODIFIED);
+    if (i < 0) return list;
+    const out = list.slice();
+    out.splice(i, 1, ...[AVAIL[1], AVAIL[2]].filter((v) => out.indexOf(v) < 0));
+    return out;
+  }
   const FOCUS = ["Gym-based — strength focus", "Gym-based — strength + plyometric focus",
     "Pitch-based — linear running / volume focus", "Full training — cleared"];
   const SESSION_TYPES = ["Rehab", "Training", "Match", "Individual", "Other"];
@@ -342,6 +354,7 @@
         const row = newStatusRow(e.date);
         row.id = e.id || row.id;
         ["avail", "focus", "notes"].forEach((k) => { row[k] = str(e[k]); });
+        row.avail = migrateAvail(row.avail);
         ADDONS.forEach((a) => { row.addons[a.key] = !!(e.addons && e.addons[a.key]); });
         return row;
       });
@@ -656,16 +669,20 @@
   }
 
   // Squad board colour for an availability: red = unavailable, amber = modified, green = full training / available
+  // (modified is checked first so "Modified / partial training (unavailable for fixtures)" stays amber)
   function availGroup(text) {
     const t = str(text).toLowerCase();
     if (!t.trim()) return "";
-    if (t.indexOf("unavailable") >= 0) return "red";
     if (t.indexOf("modified") >= 0 || t.indexOf("partial") >= 0) return "amber";
+    if (t.indexOf("unavailable") >= 0) return "red";
     if (t.indexOf("full training") >= 0 || t.indexOf("available") >= 0) return "green";
     return "";
   }
-  // within green: return to training first, then available for selection
-  const availStage = (text) => (/available for selection/i.test(str(text)) ? 2 : availGroup(text) === "green" ? 1 : 0);
+  // within green: return to training first, then available for selection.
+  // within amber: available for fixtures (1) sorts ahead of unavailable for fixtures (0)
+  const amberAvailable = (text) => availGroup(text) === "amber" && /available for fixtures/i.test(str(text)) &&
+    !/(unavailable|not available) for fixtures/i.test(str(text));
+  const availStage = (text) => (/available for selection/i.test(str(text)) ? 2 : availGroup(text) === "green" || amberAvailable(text) ? 1 : 0);
 
   // the current colour group, when this spell in it began, and when the current green spell (return to training) began
   function boardStatus(sorted) {
@@ -875,7 +892,7 @@
     dnum, todayNum, todayIso, setToday, isoFromNum, fmtDate, weekOf,
     fmtInt, fmt1, fmtPct, fmtNum, fmtSigned,
     newPlayer, newRegion, newBlockRow, newStatusRow, newSession, newGrowthRow, calcGrowth, newWellnessRow, calcWellness, WELLNESS, newPerfRow, newPerfMetric, calcPerf, normalizePlayer, examplePlayer,
-    availGroup, lsi, calcBlock, calcGps, calcRegion, calcStatus, calcPlayer, headline, maturity, lsiSeries, slotSeries,
+    availGroup, amberAvailable, migrateAvailList, lsi, calcBlock, calcGps, calcRegion, calcStatus, calcPlayer, headline, maturity, lsiSeries, slotSeries,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Calc;
   else root.Calc = Calc;

@@ -242,6 +242,14 @@
     return out;
   }
 
+  // a test name from a column header: the header as written, minus left/right words ("Knee Ext (N) - Left" -> "Knee Ext (N)")
+  const SIDE_RE = new RegExp("(^|[^A-Za-z0-9])(" + LEFT.concat(RIGHT).join("|") + ")(?=$|[^A-Za-z0-9])", "gi");
+  function slotNameFromHeader(h) {
+    let t = String(h == null ? "" : h).replace(SIDE_RE, "$1");
+    t = t.replace(/\(\s*\)|\[\s*\]/g, " ").replace(/\s+/g, " ").replace(/^[\s\-_:|/.,]+|[\s\-_:|/.,]+$/g, "").trim();
+    return t || String(h == null ? "" : h).trim();
+  }
+
   // Hawkin's "Excluded" column marks trials rejected in their app
   const excludedCol = (headers) => headers.findIndex((h) => norm(h) === "excluded" || norm(h) === "is excluded");
   const isExcluded = (v) => /^(true|yes|y|1|x|excluded)$/i.test(String(v || "").trim());
@@ -347,6 +355,6 @@
     return lines.join("\n");
   }
 
-  root.CSVImport = { parse, toNumber, toDate, guessDateOrder, guessDateCol, GPS_FIELDS, guessGpsMap, guessSpeedUnit, guessSlotMap, guessTestCols, perfGroups, excludedCol, isExcluded, unzip, mergeCsv, norm };
+  root.CSVImport = { parse, toNumber, toDate, guessDateOrder, guessDateCol, GPS_FIELDS, guessGpsMap, guessSpeedUnit, guessSlotMap, slotNameFromHeader, guessTestCols, perfGroups, excludedCol, isExcluded, unzip, mergeCsv, norm };
   if (typeof module !== "undefined" && module.exports) module.exports = root.CSVImport;
 })(typeof window !== "undefined" ? window : globalThis);
