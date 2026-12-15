@@ -245,6 +245,7 @@
       growth: [],
       wellness: [],
       perf: newPerf(),
+      strength: newStrength(),
       settings: { ticks: {}, lsiTarget: 0.9, chartRegion: "", chartSlot: {} },
       statusLog: [],
       regions,
@@ -272,6 +273,18 @@
   // lower: smaller is better (timings) — "best" is the lowest value
   function newPerfMetric(test, name, lower) { return { id: uid("m"), test: test || "", name: name || "", base: null, lower: !!lower }; }
   function newPerfRow(date) { return { id: uid("f"), date: date || "", vals: {}, notes: "" }; }
+  // Strength (key lifts): lifts are named by the user or by the imported file; every entry is one set (load × reps),
+  // turned into an estimated 1RM. Unilateral lifts log L and R as separate entries.
+  function newStrength() { return { lifts: [], rows: [] }; }
+  function newLift(name, unilateral) { return { id: uid("l"), name: name || "", unilateral: !!unilateral, base: null }; }
+  function newLiftRow(date, prev) {
+    return { id: uid("k"), date: date || "", lift: prev ? prev.lift : "", side: "", load: prev && isNum(prev.load) ? prev.load : null, reps: prev && isNum(prev.reps) ? prev.reps : null, notes: "" };
+  }
+  // Epley estimate (load × (1 + reps ÷ 30)); a single is its own 1RM. Least reliable above ~10 reps.
+  function e1rm(load, reps) {
+    if (!isNum(load) || load <= 0 || !isNum(reps) || reps < 1) return null;
+    return Math.round((reps === 1 ? load : load * (1 + reps / 30)) * 10) / 10;
+  }
   function newWellnessRow(date) { return { id: uid("w"), date: date || "", rest: null, activity: null, morning: null, notes: "" }; }
   function newStatusRow(date, prev) {
     const addons = {};
@@ -314,6 +327,21 @@
         row.id = r.id || row.id;
         row.notes = str(r.notes);
         ids.forEach(({ from, id }) => { const v = r.vals ? r.vals[from] : null; if (isNum(v)) row.vals[id] = v; });
+        return row;
+      });
+    }
+    if (raw.strength && typeof raw.strength === "object") {
+      const S = raw.strength;
+      p.strength.lifts = (Array.isArray(S.lifts) ? S.lifts : []).filter((l) => l && typeof l === "object" && l.id).map((l) =>
+        ({ id: str(l.id), name: str(l.name) || "Lift", unilateral: !!l.unilateral, base: isNum(l.base) ? l.base : null }));
+      p.strength.rows = (Array.isArray(S.rows) ? S.rows : []).filter((r) => r && typeof r === "object").map((r) => {
+        const row = newLiftRow(r.date);
+        row.id = r.id ? str(r.id) : row.id;
+        row.lift = str(r.lift);
+        row.side = r.side === "L" || r.side === "R" ? r.side : "";
+        row.load = isNum(r.load) ? r.load : null;
+        row.reps = isNum(r.reps) ? r.reps : null;
+        row.notes = str(r.notes);
         return row;
       });
     }
@@ -465,6 +493,17 @@
     fill(p.regions.Hip.blocks.str, [
       ["2026-09-28", [[20.1, 24.0], [29.0, 31.0], [11.2, 12.8], [13.0, 13.1], [25.9, 30.2], [24.1, 27.5], [18.7, 21.9]]],
       ["2026-10-19", [[22.6, 24.3], [30.4, 31.2], [12.1, 12.9], [13.4, 13.2], [28.1, 30.4], [25.8, 27.6], [20.5, 22.0]]]]);
+    // strength: key lifts, pre-season sets give the pre-injury estimate; DB split squat logged per side
+    const lifts = [["Trap Bar Deadlift"], ["Safety Bar Squat"], ["Barbell RDL"], ["DB Split Squat", true]].map(([n, u]) => newLift(n, u));
+    p.strength.lifts = lifts;
+    const set = (date, li, side, load, reps) => { const r = newLiftRow(date); Object.assign(r, { lift: lifts[li].id, side, load, reps, notes: NOTE }); p.strength.rows.push(r); };
+    [["2026-07-21", 0, "", 140, 3], ["2026-07-21", 1, "", 110, 5], ["2026-07-23", 2, "", 100, 6], ["2026-07-23", 3, "L", 30, 8], ["2026-07-23", 3, "R", 30, 8],
+      ["2026-09-01", 2, "", 50, 10], ["2026-09-01", 3, "L", 12, 10], ["2026-09-01", 3, "R", 20, 10], ["2026-09-08", 0, "", 70, 8],
+      ["2026-09-15", 0, "", 85, 6], ["2026-09-15", 1, "", 60, 8], ["2026-09-15", 2, "", 60, 8], ["2026-09-15", 3, "L", 16, 10], ["2026-09-15", 3, "R", 22, 10],
+      ["2026-09-29", 0, "", 100, 5], ["2026-09-29", 1, "", 75, 6], ["2026-09-29", 2, "", 72, 8], ["2026-09-29", 3, "L", 20, 8], ["2026-09-29", 3, "R", 24, 8],
+      ["2026-10-13", 0, "", 115, 4], ["2026-10-13", 1, "", 85, 5], ["2026-10-13", 2, "", 82, 6], ["2026-10-13", 3, "L", 24, 8], ["2026-10-13", 3, "R", 26, 8],
+      ["2026-10-27", 0, "", 125, 3], ["2026-10-27", 1, "", 95, 5], ["2026-10-27", 2, "", 90, 6], ["2026-10-27", 3, "L", 26, 8], ["2026-10-27", 3, "R", 28, 8]]
+      .forEach((a) => set(...a));
     Object.assign(p.gps.baseline, { source: "e.g. 4-wk pre-injury avg", td: 20000, hsr: 800, sd: 300, acc: 80, dec: 80, top: 8.9,
       notes: "EXAMPLE values — replace with the player's own baseline" });
     [["2026-10-13", "Training", 4850, 210, 45, 22, 19, 7.4], ["2026-10-15", "Training", 5620, 265, 80, 25, 23, 7.9],
@@ -846,6 +885,54 @@
     return { metrics, rows: Object.fromEntries(rows.map((x) => [x.i, x])) };
   }
 
+  // per lift: best e1RM per day (and side), pre-injury (typed, else the best set dated before the injury), latest,
+  // best since injury, % of pre-injury, and L vs R with LSI (injured ÷ uninjured) for unilateral lifts
+  function calcStrength(player) {
+    const inj = dnum(player.profile.injuryDate), S = player.strength;
+    const injSide = player.profile.side === "L" || player.profile.side === "R" ? player.profile.side : "";
+    const rows = S.rows.map((r, i) => ({ r, i, d: dnum(r.date), wk: weekOf(r.date, player.profile.injuryDate), e: e1rm(r.load, r.reps) }));
+    const xOf = (d) => (inj == null ? null : Math.round(((d - inj) / 7 + 0.5) * 100) / 100); // week n spans n-0.5 … n+0.5
+    const lifts = S.lifts.map((l) => {
+      const sets = rows.filter((x) => x.r.lift === l.id && x.d != null && x.e != null).sort((a, b) => a.d - b.d || a.i - b.i);
+      const pre = inj == null ? [] : sets.filter((x) => x.d < inj);
+      const post = inj == null ? sets : sets.filter((x) => x.d >= inj);
+      const bestOf = (L) => (L.length ? L.reduce((a, b) => (b.e > a.e ? b : a)) : null);
+      const preBest = bestOf(l.unilateral && injSide ? pre.filter((x) => x.r.side === injSide) : pre) || bestOf(pre);
+      const base = isNum(l.base) ? l.base : preBest ? preBest.e : null;
+      const pctOf = (v) => (isNum(base) && base > 0 && isNum(v) ? v / base : null);
+      // one value per day (and side): the best set that day
+      const days = (L) => {
+        const by = {};
+        L.forEach((x) => { if (!by[x.d] || x.e > by[x.d].e) by[x.d] = x; });
+        return Object.values(by).sort((a, b) => a.d - b.d);
+      };
+      const sideOut = (side) => {
+        const L = days(post.filter((x) => (side ? x.r.side === side : true)));
+        const last = L.length ? L[L.length - 1] : null, prev = L.length > 1 ? L[L.length - 2] : null, best = bestOf(L);
+        return {
+          last, best, latest: last ? last.e : null, delta: last && prev ? Math.round((last.e - prev.e) * 10) / 10 : null,
+          points: inj == null ? [] : L.filter((x) => x.d >= inj).map((x) => [xOf(x.d), x.e, `${fmtDate(x.d)} · ${fmtNum(x.r.load)} kg × ${fmtNum(x.r.reps)}`]),
+        };
+      };
+      const out = { id: l.id, name: l.name, unilateral: l.unilateral, base, baseFrom: isNum(l.base) ? "entered" : preBest ? preBest.d : null, count: sets.length };
+      if (l.unilateral) {
+        out.L = sideOut("L"); out.R = sideOut("R");
+        const inv = injSide ? out[injSide] : null, un = injSide ? out[injSide === "L" ? "R" : "L"] : null;
+        out.lsi = inv && un && isNum(inv.latest) && isNum(un.latest) && un.latest > 0 ? inv.latest / un.latest : null;
+        out.focus = inv || (out.L.last && (!out.R.last || out.L.last.d >= out.R.last.d) ? out.L : out.R);
+      } else {
+        out.all = sideOut("");
+        out.focus = out.all;
+      }
+      out.latest = out.focus.latest;
+      out.pct = pctOf(out.focus.latest);
+      out.bestPct = pctOf(out.focus.best ? out.focus.best.e : null);
+      out.lastDate = sets.length ? sets[sets.length - 1].d : null;
+      return out;
+    });
+    return { lifts, injSide, rows: Object.fromEntries(rows.map((x) => [x.i, x])) };
+  }
+
   function calcPlayer(player) {
     const pr = player.profile, today = todayNum();
     const growth = calcGrowth(player);
@@ -867,6 +954,7 @@
       growth,
       wellness: calcWellness(player),
       perf: calcPerf(player),
+      strength: calcStrength(player),
     };
   }
 
@@ -895,7 +983,7 @@
     regionTitle, blockTitle, isNum, isSpare, isGpsTest, isManual, uid,
     dnum, todayNum, todayIso, setToday, isoFromNum, fmtDate, weekOf,
     fmtInt, fmt1, fmtPct, fmtNum, fmtSigned,
-    newPlayer, newRegion, newBlockRow, newStatusRow, newSession, newGrowthRow, calcGrowth, newWellnessRow, calcWellness, WELLNESS, newPerfRow, newPerfMetric, calcPerf, normalizePlayer, examplePlayer,
+    newPlayer, newRegion, newBlockRow, newStatusRow, newSession, newGrowthRow, calcGrowth, newWellnessRow, calcWellness, WELLNESS, newPerfRow, newPerfMetric, calcPerf, newStrength, newLift, newLiftRow, e1rm, calcStrength, normalizePlayer, examplePlayer,
     availGroup, amberAvailable, migrateAvailList, lsi, calcBlock, calcGps, calcRegion, calcStatus, calcPlayer, headline, maturity, lsiSeries, slotSeries,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Calc;

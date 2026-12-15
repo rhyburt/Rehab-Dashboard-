@@ -211,6 +211,38 @@
     });
     return map;
   }
+  // strength exports (TeamBuildr, Smartabase, a training log…): one row per set
+  const STRENGTH_FIELDS = [
+    { key: "date", label: "Date", required: true, words: [["date"], ["session", "date"], ["day"], ["completed"], ["timestamp"]] },
+    { key: "player", label: "Player name", words: [["player"], ["athlete"], ["player", "name"], ["athlete", "name"], ["name"]] },
+    { key: "lift", label: "Exercise / lift", required: true, words: [["exercise"], ["lift"], ["movement"], ["exercise", "name"], ["lift", "name"]] },
+    { key: "side", label: "Side (L / R)", words: [["side"], ["limb"], ["leg"], ["arm"]] },
+    { key: "load", label: "Load", required: true, words: [["load"], ["weight"], ["kg"], ["mass"], ["load", "kg"], ["weight", "kg"]] },
+    { key: "reps", label: "Reps", required: true, words: [["reps"], ["rep"], ["repetitions"]] },
+    { key: "notes", label: "Notes", words: [["notes"], ["comment"], ["comments"]] },
+  ];
+  function guessFieldMap(headers, fields) {
+    const map = {}, used = new Set();
+    fields.forEach((f) => {
+      let best = -1, bestScore = 0;
+      headers.forEach((h, i) => {
+        if (used.has(i)) return;
+        if (f.key === "player" && /exercise|lift|session/.test(norm(h))) return;
+        if (f.key === "load" && /%|percent|1rm|e1rm|max|volume|tonnage/i.test(h)) return;
+        const sc = headerScore(h, f.words);
+        if (sc > bestScore) { best = i; bestScore = sc; }
+      });
+      if (best >= 0) { map[f.key] = best; used.add(best); }
+    });
+    return map;
+  }
+  // "L", "Left", "Lt" → L; "R", "Right", "Rt" → R; anything else (Both, blank) → bilateral
+  function toSide(v) {
+    const t = norm(v);
+    if (/^(l|lt|left|left side|l side)$/.test(t)) return "L";
+    if (/^(r|rt|right|right side|r side)$/.test(t)) return "R";
+    return "";
+  }
   // km/h if the header says so, or speeds look too big to be m/s
   function guessSpeedUnit(header, values) {
     const h = norm(header);
@@ -355,6 +387,6 @@
     return lines.join("\n");
   }
 
-  root.CSVImport = { parse, toNumber, toDate, guessDateOrder, guessDateCol, GPS_FIELDS, guessGpsMap, guessSpeedUnit, guessSlotMap, slotNameFromHeader, guessTestCols, perfGroups, excludedCol, isExcluded, unzip, mergeCsv, norm };
+  root.CSVImport = { parse, toNumber, toDate, guessDateOrder, guessDateCol, GPS_FIELDS, guessGpsMap, guessSpeedUnit, guessSlotMap, slotNameFromHeader, guessTestCols, perfGroups, STRENGTH_FIELDS, guessFieldMap, toSide, excludedCol, isExcluded, unzip, mergeCsv, norm };
   if (typeof module !== "undefined" && module.exports) module.exports = root.CSVImport;
 })(typeof window !== "undefined" ? window : globalThis);

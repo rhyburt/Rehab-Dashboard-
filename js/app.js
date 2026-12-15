@@ -73,7 +73,7 @@
     return { page: "library" };
   }
   const TABS = [["dashboard", "Dashboard"], ["profile", "Athlete Profile"], ["wellness", "Wellness"], ["status", "Status Log"]]
-    .concat(C.REGIONS.map((r) => [slug(r), C.regionTitle(r)])).concat([["gps", "GPS"]]);
+    .concat(C.REGIONS.map((r) => [slug(r), C.regionTitle(r)])).concat([["strength", "Strength"], ["gps", "GPS"]]);
   function slug(region) { return region.toLowerCase(); }
   function regionFromTab(tab) { return C.REGIONS.find((r) => slug(r) === tab) || null; }
   function go(hash) { if (location.hash === hash) onRoute(); else location.hash = hash; }
@@ -343,6 +343,7 @@
     if (tab === "profile") return renderAthlete(calc);
     if (tab === "wellness") return renderWellness(calc);
     if (tab === "gps") return renderGps(calc);
+    if (tab === "strength") return renderStrength(calc);
     const reg = regionFromTab(tab);
     if (reg) return renderRegion(reg, calc);
     return renderDashboard(calc);
@@ -1007,12 +1008,93 @@
       ${critCard}${baseCard}${charts}${weekCard}${logCard}`;
   }
 
+
+  // ================================================================== strength (key lifts)
+  function renderStrength(calc) {
+    const p = player, S = p.strength, sc = calc.strength, inj = p.profile.injuryDate;
+    const editing = !!ui.editSlots.strength;
+    const kg = (v) => (isNum(v) ? C.fmtNum(Math.round(v * 10) / 10) + " kg" : "");
+    const pctCls = (v) => ratioClass(v, 1, 0.9);
+    const setTxt = (x) => (x ? `${C.fmtNum(x.r.load)} × ${C.fmtNum(x.r.reps)}` : "");
+    const signed = (v) => (isNum(v) && v !== 0 ? `<span class="thint ${v > 0 ? "up" : "down"}">${v > 0 ? "+" : "−"}${esc(C.fmtNum(Math.abs(v)))}</span>` : "");
+    const injSide = sc.injSide;
+    const head = `<div class="card-head"><h2 class="ttl">Key lifts <span class="ttl-hint">— estimated 1RM vs pre-injury</span></h2>
+        <div class="row-actions">${S.lifts.length ? btn("toggleSlots", editing ? "Done" : "Edit lifts", { data: { key: "strength" } }) : ""}${btn("addLift", "+ Add lift")}${btn("importCsv", "Import CSV", { data: { target: "strength" } })}</div></div>
+      ${ui.imp && ui.imp.target === "strength" ? renderImport() : ""}`;
+    const suggest = ["Trap Bar Deadlift", "Safety Bar Squat", "Barbell RDL", "DB Split Squat"];
+    if (!S.lifts.length && !(ui.imp && ui.imp.target === "strength")) {
+      return `<div class="pg-head"><h1>Strength — key lifts</h1>${strengthIntro()}</div><section class="card">${head}
+        <p class="fine">No lifts yet. Import a training-log export (lift names come from the file), add your own with <b>+ Add lift</b>, or start with:</p>
+        <div class="row-actions">${suggest.map((n) => btn("addLift", "+ " + esc(n), { data: { name: n, uni: /split|single|lunge|step/i.test(n) ? "1" : "" } })).join("")}</div></section>`;
+    }
+    const editor = editing ? `<div class="slot-ed">
+        <p class="fine">Rename a lift, tick “L / R” for single-leg or single-arm lifts (log each side as its own entry), and type a pre-injury estimated 1RM if you know it. Leave it blank to use the best set logged before the injury date. Removing a lift deletes its entries.</p>
+        <div class="slot-grid">${S.lifts.map((l, i) => `<div class="slot-row perf-row">
+          ${inText(`strength.lifts.${i}.name`, l.name, { label: "Lift name" })}
+          ${inNum(`strength.lifts.${i}.base`, l.base, { ph: "pre-injury e1RM", label: `${l.name} pre-injury estimated 1RM (kg)` })}
+          <label class="tick small">${inCheck(`strength.lifts.${i}.unilateral`, !!l.unilateral, { label: "Unilateral" })}<span>L / R</span></label>
+          ${btn("removeLift", "✕", { cls: "x", data: { id: l.id, name: l.name }, title: `Remove ${l.name}` })}</div>`).join("")}</div></div>` : "";
+    const rows = sc.lifts.map((L) => {
+      const f = L.focus, lr = L.unilateral;
+      const sideCell = (o) => (o && o.last ? `${esc(kg(o.latest))}<span class="thint">${esc(setTxt(o.last))}</span>` : "");
+      return `<tr><td class="b">${esc(L.name)}${lr ? ` <span class="thint">L / R</span>` : ""}</td>
+        <td class="c">${f.last ? esc(setTxt(f.last)) + (lr ? ` <span class="thint">${esc(f.last.r.side)}</span>` : "") : ""}</td>
+        <td class="c b">${esc(kg(f.latest))} ${signed(f.delta)}</td>
+        <td class="c sub">${esc(kg(L.base))}${L.baseFrom && L.baseFrom !== "entered" ? `<span class="thint">${esc(C.fmtDate(L.baseFrom))}</span>` : L.baseFrom === "entered" ? `<span class="thint">entered</span>` : ""}</td>
+        <td class="c b ${pctCls(L.pct)}">${esc(C.fmtPct(L.pct))}</td>
+        <td class="c ${pctCls(L.bestPct)}">${f.best ? esc(kg(f.best.e)) : ""}</td>
+        <td class="c lr">${lr ? sideCell(L.L) : `<span class="mute">—</span>`}</td>
+        <td class="c lr">${lr ? sideCell(L.R) : `<span class="mute">—</span>`}</td>
+        <td class="c b ${lsiClass(L.lsi)}">${lr ? esc(C.fmtPct(L.lsi)) : ""}</td>
+        <td class="c">${L.lastDate == null ? "" : esc(C.fmtDate(L.lastDate))}</td></tr>`;
+    }).join("");
+    const summary = `<section class="card">${head}${editor}
+      <div class="scroll"><table class="tbl"><thead><tr><th>Lift</th><th class="c">Latest set (kg × reps)</th><th class="c">Est. 1RM</th><th class="c">Pre-injury</th><th class="c">% pre-injury</th><th class="c">Best since injury</th><th class="c">L</th><th class="c">R</th><th class="c">LSI</th><th class="c">Last logged</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="fine">Estimated 1RM = load × (1 + reps ÷ 30) (Epley); a single counts as its own 1RM. Each day keeps its best set. ${injSide ? `For L / R lifts the headline figures use the injured side (${injSide}), and LSI = injured ÷ uninjured.` : "Set the injured side on the Dashboard to get LSI for L / R lifts."} Most reliable from sets of 10 reps or fewer.</p>
+    </section>`;
+    const vlines = returnLines(calc);
+    const charts = `<section class="card">
+      <h2 class="ttl">Estimated 1RM by rehab week</h2>
+      <div class="charts">${sc.lifts.map((L) => chart({
+        title: `${L.name} (kg)`, kind: "dec", vlines, legend: L.unilateral, target: L.base, targetLabel: isNum(L.base) ? `pre-injury ${C.fmtNum(L.base)} kg` : "",
+        series: L.unilateral ? [{ name: "L" + (injSide === "L" ? " (injured)" : ""), points: L.L.points }, { name: "R" + (injSide === "R" ? " (injured)" : ""), points: L.R.points }] : [{ name: L.name, points: L.all.points }],
+        xTip: (x) => "wk " + Math.round(x), fmtTip: (v) => C.fmtNum(v) + " kg e1RM",
+        empty: inj ? "No sets logged since the injury" : "Set the injury date on the Dashboard to plot by rehab week",
+      })).join("")}</div>
+      <p class="fine">Dashed line = pre-injury estimated 1RM. Green vertical lines mark the return to training and the return to fixtures from the Status Log, as on the GPS tab.</p>
+    </section>`;
+    const liftOpts = [{ v: "", t: "— lift —" }].concat(S.lifts.map((l) => ({ v: l.id, t: l.name })));
+    const liftById = Object.fromEntries(S.lifts.map((l) => [l.id, l]));
+    const base = Object.fromEntries(sc.lifts.map((L) => [L.id, L.base]));
+    const log = S.rows.map((r, i) => {
+      const rb = `strength.rows.${i}`, wk = C.weekOf(r.date, inj), x = sc.rows[i], l = liftById[r.lift];
+      const pct = x && x.e != null && isNum(base[r.lift]) && base[r.lift] > 0 ? x.e / base[r.lift] : null;
+      return `<tr data-key="${esc(r.id)}"><td>${inDate(`${rb}.date`, r.date, { label: "Date" })}</td><td class="calc c">${wk == null ? "" : wk}</td>
+        <td>${inSel(`${rb}.lift`, r.lift, liftOpts, { label: "Lift" })}</td>
+        <td>${l && l.unilateral ? inSel(`${rb}.side`, r.side, [{ v: "", t: "—" }, "L", "R"], { label: "Side" }) : `<span class="mute">—</span>`}</td>
+        <td>${inNum(`${rb}.load`, r.load, { label: "Load kg" })}</td><td>${inNum(`${rb}.reps`, r.reps, { label: "Reps" })}</td>
+        <td class="calc c b">${x && x.e != null ? esc(C.fmtNum(x.e)) : ""}</td><td class="calc c ${pctCls(pct)}">${esc(C.fmtPct(pct))}</td>
+        <td>${inText(`${rb}.notes`, r.notes, { cls: "notes", label: "Notes" })}</td>
+        <td>${btn("delRow", "✕", { cls: "x", data: { path: "strength.rows", idx: i }, title: "Delete entry" })}</td></tr>`;
+    }).join("");
+    const logCard = `<section class="card">
+      <div class="card-head"><h2 class="ttl">Lift log <span class="ttl-hint">— one row per set (or just the top set of the day)</span></h2>${btn("addLiftRow", "+ Add set", { cls: "primary" })}</div>
+      ${log ? `<div class="scroll" data-scroll="strength"><table class="tbl entry"><thead><tr><th>Date</th><th class="c">Wk</th><th>Lift</th><th class="c">Side</th><th class="c">Load (kg)</th><th class="c">Reps</th><th class="c">Est. 1RM</th><th class="c">% pre-inj.</th><th>Notes</th><th></th></tr></thead><tbody>${log}</tbody></table></div>`
+        : `<p class="fine">No sets logged yet. Sets dated before the injury become the pre-injury values.</p>`}
+    </section>`;
+    return `<div class="pg-head"><h1>Strength — key lifts</h1>${strengthIntro()}</div>${summary}${charts}${logCard}`;
+  }
+  function strengthIntro() {
+    return `<p class="fine">Track the key gym lifts through rehab (trap bar deadlift, safety bar squat, RDL, split squat…). Log load × reps and the app estimates a 1RM, compares it with pre-injury, and plots it by rehab week with the return-to-training and return-to-fixtures lines. Single-leg lifts are logged per side for an LSI. This tab doesn't appear on the main Dashboard.</p>`;
+  }
+
   // ================================================================== CSV import (GPS sessions or a test block)
   const SESSION_WORDS = [["match", "Match"], ["game", "Match"], ["rehab", "Rehab"], ["individual", "Individual"], ["training", "Training"]];
   function importTarget() {
     const t = ui.imp.target;
     if (t === "gps") return { gps: true };
     if (t === "perf") return { perf: true };
+    if (t === "strength") return { strength: true };
     const [region, block] = t.split("|");
     const blk = player.regions[region].blocks[block];
     return { region, block, blk, slots: blk.slots.map((s, k) => ({ k, name: s.name, bilateral: !!s.bilateral })).filter((s) => !C.isSpare(s.name)) };
@@ -1045,6 +1127,9 @@
       imp.speedUnit = imp.map.top == null ? "ms" : X.guessSpeedUnit(P.headers[imp.map.top], col("top").map((v) => X.toNumber(v, P.delimiter)));
       imp.combine = false;
       imp.alterg = false;
+    } else if (T.strength) {
+      imp.map = X.guessFieldMap(P.headers, X.STRENGTH_FIELDS);
+      imp.lb = P.headers[imp.map.load] != null && /\blbs?\b|pound/i.test(P.headers[imp.map.load]);
     } else if (T.perf) {
       const g = X.guessGpsMap(P.headers), t = X.guessTestCols(P.headers);
       imp.map = { date: g.date, player: g.player };
@@ -1099,9 +1184,38 @@
     });
     return { groups: res.groups, picked, rows: Object.values(by).sort((a, b) => (a.date < b.date ? -1 : 1)), skip: res.skipped };
   }
+  const findLift = (name) => player.strength.lifts.find((l) => normName(l.name) === normName(name));
+  // strength import: one row per set; lifts are named exactly as in the file and created on import
+  function buildStrength() {
+    const imp = ui.imp, P = imp.P, mp = imp.map;
+    const rows = [], skip = { date: 0, player: 0, dup: 0, empty: 0 };
+    const cell = (r, i) => (i == null || i === "" ? "" : String(r[i] == null ? "" : r[i]).trim());
+    const numAt = (r, i) => (i == null || i === "" ? null : X.toNumber(r[i], P.delimiter));
+    const have = new Set(player.strength.rows.map((x) => { const l = player.strength.lifts.find((y) => y.id === x.lift); return [x.date, normName(l ? l.name : ""), x.side, x.load, x.reps].join("|"); }));
+    P.rows.forEach((r) => {
+      if (mp.player != null && imp.playerVal && cell(r, mp.player) !== imp.playerVal) { skip.player++; return; }
+      const date = X.toDate(cell(r, mp.date), imp.dateOrder);
+      if (!date) { skip.date++; return; }
+      const lift = cell(r, mp.lift);
+      let load = numAt(r, mp.load);
+      const reps = numAt(r, mp.reps);
+      if (!lift || !isNum(load) || !isNum(reps) || reps < 1) { skip.empty++; return; }
+      if (imp.lb) load = Math.round(load * 0.45359237 * 10) / 10;
+      const side = mp.side == null ? "" : X.toSide(cell(r, mp.side));
+      const key = [date, normName(lift), side, load, reps].join("|");
+      if (have.has(key)) { skip.dup++; return; }
+      have.add(key);
+      rows.push({ date, lift, side, load, reps, notes: cell(r, mp.notes) });
+    });
+    rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    const names = [];
+    rows.forEach((x) => { if (!names.some((n) => normName(n) === normName(x.lift))) names.push(x.lift); });
+    return { rows, skip, lifts: names.map((n) => ({ name: n, isNew: !findLift(n), uni: rows.some((x) => normName(x.lift) === normName(n) && x.side) })) };
+  }
   function buildImport() {
     const imp = ui.imp, P = imp.P, T = importTarget(), mp = imp.map;
     if (T.perf) return buildPerf();
+    if (T.strength) return buildStrength();
     const out = [], skip = { date: 0, player: 0, dup: 0, empty: 0, excluded: 0 };
     const exCol = X.excludedCol(P.headers);
     const cell = (r, i) => (i == null || i === "" ? "" : r[i]);
@@ -1158,8 +1272,8 @@
         <div class="imp-or">or</div>${btn("importCsvFile", "Choose CSV or zip file…")}
       </div>${imp.fileName ? `<p class="fine">Loaded <b>${esc(imp.fileName)}</b></p>` : ""}`;
     if (!P.headers.length) {
-      return `<div class="imp-panel"><h3 class="sub-ttl">Import ${T.gps ? "GPS sessions" : T.perf ? "performance tests" : "test results"} from CSV</h3>${head}
-        <p class="fine">${T.perf ? "Works with Hawkin Dynamics exports (and other force-plate / dynamometer software): export the player's tests as CSV and paste or choose the file." : T.gps ? "Works with session exports from Catapult, STATSports and similar: one row per session (or per drill), with a date column." : "Works with exports from force plates and testing software: one row per test day, with a date column and a column per measure (left / right in separate columns)."} Nothing is uploaded — the file is read on this device.</p>
+      return `<div class="imp-panel"><h3 class="sub-ttl">Import ${T.gps ? "GPS sessions" : T.perf ? "performance tests" : T.strength ? "lifts" : "test results"} from CSV</h3>${head}
+        <p class="fine">${T.strength ? "Works with training-log exports (TeamBuildr, Smartabase, a spreadsheet…): one row per set, with date, exercise, load and reps columns, and optionally player, side (L / R) and notes. Lifts take the exercise names in the file." : T.perf ? "Works with Hawkin Dynamics exports (and other force-plate / dynamometer software): export the player's tests as CSV and paste or choose the file." : T.gps ? "Works with session exports from Catapult, STATSports and similar: one row per session (or per drill), with a date column." : "Works with exports from force plates and testing software: one row per test day, with a date column and a column per measure (left / right in separate columns)."} Nothing is uploaded — the file is read on this device.</p>
         <div class="row-actions">${btn("cancelImport", "Cancel")}</div></div>`;
     }
     let mapping;
@@ -1180,6 +1294,9 @@
               ${btn("perfShowAll", all ? "Show fewer" : `Show all ${G.cols.length} metrics`, { cls: "link small", data: { slug: G.slug } })}</div>
             <div class="pick-grid">${shown.map((c) => `<label class="pick${imp.pick[c.pk] ? " on" : ""}">${inCheck(`@ui.imp.pick.${c.pk}`, !!imp.pick[c.pk], { label: c.name })}<span class="pick-n">${esc(c.name)}</span><span class="pick-v">${c.example == null ? "" : esc(C.fmtNum(Math.round(c.example * 1000) / 1000))}</span></label>`).join("")}</div></div>`;
         }).join("") || `<p class="fine">No tests found for these settings.</p>`}`;
+    } else if (T.strength) {
+      mapping = `<div class="imp-grid">${X.STRENGTH_FIELDS.map((f) => `<label class="field"><span>${esc(f.label)}${f.required ? " *" : ""}</span>${sel(`@ui.imp.map.${f.key}`, imp.map[f.key], f.label)}</label>`).join("")}
+        <label class="field"><span>Load units</span>${inSel("@ui.imp.lb", imp.lb ? "1" : "", [{ v: "", t: "kg" }, { v: "1", t: "lb (convert to kg)" }], { label: "Load units" })}</label></div>`;
     } else if (T.gps) {
       mapping = `<div class="imp-grid">${X.GPS_FIELDS.map((f) => `<label class="field"><span>${esc(f.label)}${f.required ? " *" : ""}</span>${sel(`@ui.imp.map.${f.key}`, imp.map[f.key], f.label)}</label>`).join("")}
         <label class="field"><span>Top speed units</span>${inSel("@ui.imp.speedUnit", imp.speedUnit, [{ v: "ms", t: "m/s" }, { v: "kmh", t: "km/h (convert to m/s)" }])}</label></div>
@@ -1203,7 +1320,7 @@
     const names = imp.map.player == null ? [] : Array.from(new Set(P.rows.map((r) => r[imp.map.player]).filter(Boolean))).sort();
     const who = names.length ? `<label class="field"><span>Rows for player</span>${inSel("@ui.imp.playerVal", imp.playerVal, [{ v: "", t: `All rows (${names.length} names)` }].concat(names))}</label>` : "";
     const dates = `<label class="field"><span>Dates in the file are</span>${inSel("@ui.imp.dateOrder", imp.dateOrder, [{ v: "dmy", t: "day/month/year (UK)" }, { v: "mdy", t: "month/day/year (US)" }])}</label>`;
-    const ok = imp.map.date != null;
+    const ok = imp.map.date != null && (!T.strength || (imp.map.lift != null && imp.map.load != null && imp.map.reps != null));
     const res = ok ? buildImport() : { rows: [], skip: {} };
     const sk = res.skip;
     const skipped = [sk.player ? `${sk.player} other players` : "", sk.date ? `${sk.date} without a readable date` : "", sk.empty ? `${sk.empty} with no values` : "", sk.dup ? `${sk.dup} already logged` : "", sk.excluded ? `${sk.excluded} marked Excluded` : ""].filter(Boolean).join(", ");
@@ -1212,20 +1329,26 @@
       const sample = res.rows.slice(0, 6);
       preview = T.gps
         ? `<table class="tbl"><thead><tr><th>Date</th><th>Title</th>${C.GPS_METRICS.map((m) => `<th class="c">${esc(m.label)}</th>`).join("")}</tr></thead><tbody>${sample.map((s) => `<tr><td>${esc(C.fmtDate(s.date, true))}</td><td>${esc(s.title)}</td>${C.GPS_METRICS.map((m) => `<td class="c">${esc(num(s[m.key]))}</td>`).join("")}</tr>`).join("")}</tbody></table>`
-        : T.perf ? ""
+        : T.perf || T.strength ? ""
         : `<table class="tbl"><thead><tr><th>Date</th>${T.slots.map((sl) => `<th class="c">${esc(sl.name)}</th>`).join("")}</tr></thead><tbody>${sample.map((r) => `<tr><td>${esc(C.fmtDate(r.date, true))}</td>${T.slots.map((sl) => `<td class="c">${esc([num(r.vals[sl.k][0]), num(r.vals[sl.k][1])].filter(Boolean).join(" / "))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     }
-    const what = T.gps ? (imp.alterg ? "Alter-G session" : "session") : "test date";
+    const what = T.gps ? (imp.alterg ? "Alter-G session" : "session") : T.strength ? "set" : "test date";
+    if (T.strength && res.rows.length) {
+      const sample = res.rows.slice(-6);
+      preview = `<table class="tbl"><thead><tr><th>Date</th><th>Lift</th><th class="c">Side</th><th class="c">Load (kg)</th><th class="c">Reps</th><th class="c">Est. 1RM</th></tr></thead><tbody>${sample.map((r) =>
+        `<tr><td>${esc(C.fmtDate(r.date, true))}</td><td>${esc(r.lift)}</td><td class="c">${esc(r.side)}</td><td class="c">${esc(C.fmtNum(r.load))}</td><td class="c">${esc(C.fmtNum(r.reps))}</td><td class="c">${esc(num(C.e1rm(r.load, r.reps)))}</td></tr>`).join("")}</tbody></table>
+        <p class="fine">Lifts: ${res.lifts.map((l) => `<b>${esc(l.name)}</b>${l.isNew ? " (new" + (l.uni ? ", L / R" : "") + ")" : ""}`).join(" · ")}</p>`;
+    }
     if (T.perf && res.rows.length) {
       const B = res, dates = B.rows.slice(-6);
       preview = `<table class="tbl"><thead><tr><th>Metric</th>${dates.map((r) => `<th class="c">${esc(C.fmtDate(r.date))}</th>`).join("")}</tr></thead><tbody>${B.picked.map(({ G, c }) =>
         `<tr><td><span class="thint">${esc(G.label)} ·</span> <b>${esc(c.name)}</b></td>${dates.map((r) => `<td class="c">${r.vals[c.pk] == null ? "" : esc(C.fmtNum(r.vals[c.pk]))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     }
-    return `<div class="imp-panel"><h3 class="sub-ttl">Import ${T.gps ? "GPS sessions" : T.perf ? "performance tests" : "test results"} from CSV</h3>${head}
-      <p class="fine">Check the columns below — they're matched automatically from the headings. ${T.gps ? "Distances in metres; speeds converted to m/s." : T.perf ? "Every metric in the file is listed under its test, named exactly as exported; tick the ones to track (key ones are pre-ticked, and anything already tracked stays ticked). Each day keeps the best trial (lowest for timings). Tests dated before the injury become the pre-injury values; dates already logged are filled in, not duplicated." : "Rows for a date that's already in the table fill in that row rather than adding a new one."}</p>
+    return `<div class="imp-panel"><h3 class="sub-ttl">Import ${T.gps ? "GPS sessions" : T.perf ? "performance tests" : T.strength ? "lifts" : "test results"} from CSV</h3>${head}
+      <p class="fine">Check the columns below — they're matched automatically from the headings. ${T.gps ? "Distances in metres; speeds converted to m/s." : T.strength ? "Each row is one set; lifts not tracked yet are added with the name in the file, and a Side column marks them L / R." : T.perf ? "Every metric in the file is listed under its test, named exactly as exported; tick the ones to track (key ones are pre-ticked, and anything already tracked stays ticked). Each day keeps the best trial (lowest for timings). Tests dated before the injury become the pre-injury values; dates already logged are filled in, not duplicated." : "Rows for a date that's already in the table fill in that row rather than adding a new one."}</p>
       <div class="imp-grid top">${dates}${who}</div>
       ${mapping}
-      <div class="imp-sum ${ok && res.rows.length ? "" : "warn-box"}">${!ok ? "Pick the date column to continue." : res.rows.length ? `<b>${res.rows.length} ${what}${res.rows.length === 1 ? "" : "s"}</b>${T.perf ? ` × <b>${res.picked.length} metric${res.picked.length === 1 ? "" : "s"}</b>` : ""} ready to import` : T.perf ? "Tick at least one metric to import" : "Nothing to import with these settings"}${skipped ? ` · skipped ${esc(skipped)}` : ""}</div>
+      <div class="imp-sum ${ok && res.rows.length ? "" : "warn-box"}">${!ok ? (T.strength ? "Pick the date, exercise, load and reps columns to continue." : "Pick the date column to continue.") : res.rows.length ? `<b>${res.rows.length} ${what}${res.rows.length === 1 ? "" : "s"}</b>${T.perf ? ` × <b>${res.picked.length} metric${res.picked.length === 1 ? "" : "s"}</b>` : ""} ready to import` : T.perf ? "Tick at least one metric to import" : "Nothing to import with these settings"}${skipped ? ` · skipped ${esc(skipped)}` : ""}</div>
       ${preview ? `<div class="scroll">${preview}</div>${res.rows.length > 6 ? `<p class="fine">…and ${res.rows.length - 6} more</p>` : ""}` : ""}
       <div class="row-actions">${btn("cancelImport", "Cancel")}${res.rows.length ? btn("doImport", `Import ${res.rows.length} ${what}${res.rows.length === 1 ? "" : "s"}`, { cls: "primary" }) : ""}</div>
     </div>`;
@@ -1236,6 +1359,23 @@
     const T = importTarget(), imp = ui.imp, res = buildImport();
     if (!res.rows.length) return;
     let added = 0, merged = 0;
+    if (T.strength) {
+      const S = player.strength, note = imp.fileName ? "Imported: " + imp.fileName.split(" (")[0] : "Imported";
+      res.rows.forEach((r) => {
+        let l = findLift(r.lift);
+        if (!l) { l = C.newLift(r.lift, res.lifts.some((x) => normName(x.name) === normName(r.lift) && x.uni)); S.lifts.push(l); }
+        if (r.side && !l.unilateral) l.unilateral = true;
+        const row = C.newLiftRow(r.date);
+        Object.assign(row, { lift: l.id, side: r.side, load: r.load, reps: r.reps, notes: r.notes || note });
+        S.rows.push(row);
+        added++;
+      });
+      sortByDate(S.rows);
+      ui.imp = null;
+      touch(); renderNow();
+      toast(`Imported ${added} set${added === 1 ? "" : "s"}.`);
+      return;
+    }
     if (T.gps) {
       res.rows.forEach((r) => {
         const s = C.newSession(r.date);
@@ -1511,6 +1651,31 @@
       touch(); renderNow();
       focusLast(`[data-scroll="perf"] tbody tr:last-child input[type=date]`);
     },
+    addLift(d) {
+      const l = C.newLift(d.name || "New lift", d.uni === "1");
+      player.strength.lifts.push(l);
+      if (!d.name) ui.editSlots.strength = true;
+      touch(); renderNow();
+      if (!d.name) { const el = document.querySelector(`[data-bind="strength.lifts.${player.strength.lifts.length - 1}.name"]`); if (el) { el.focus(); el.select(); } }
+    },
+    removeLift(d) {
+      const S = player.strength, n = S.rows.filter((r) => r.lift === d.id).length;
+      const doIt = () => { S.lifts = S.lifts.filter((l) => l.id !== d.id); S.rows = S.rows.filter((r) => r.lift !== d.id); touch(); renderNow(); };
+      if (n) confirmModal(`Remove ${d.name}?`, `The lift and its ${n} logged set${n === 1 ? "" : "s"} are deleted from this player.`, "Delete", doIt);
+      else doIt();
+    },
+    addLiftRow() {
+      const S = player.strength;
+      const dated = S.rows.filter((r) => C.dnum(r.date) != null).sort((a, b) => C.dnum(a.date) - C.dnum(b.date));
+      const prev = dated[dated.length - 1] || S.rows[S.rows.length - 1];
+      const row = C.newLiftRow(C.todayIso(), prev);
+      if (!row.lift && S.lifts.length) row.lift = S.lifts[0].id;
+      const l = S.lifts.find((x) => x.id === row.lift);
+      if (l && l.unilateral) row.side = prev && prev.lift === row.lift && prev.side === "L" ? "R" : "L";
+      S.rows.push(row);
+      touch(); renderNow();
+      focusLast(`[data-scroll="strength"] tbody tr:last-child input[type=date]`);
+    },
     addWellness() {
       player.wellness.push(C.newWellnessRow(C.todayIso()));
       touch(); renderNow();
@@ -1694,6 +1859,7 @@
         if (route.tab === "profile") { sortByDate(player.growth); sortByDate(player.perf.rows); }
         if (route.tab === "wellness") sortByDate(player.wellness);
         if (route.tab === "gps") sortByDate(player.gps.sessions);
+        if (route.tab === "strength") sortByDate(player.strength.rows);
       }
     } else if (player) {
       saveNow();

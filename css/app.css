@@ -529,3 +529,6 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--blue-2); outline-o
 .grp .plist { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 10px; }
 .grp .stage-h, .grp .grp-empty { grid-column: 1 / -1; }
 .board-page .lib-tools, .board-page .fine { max-width: 860px; }
+
+/* Strength tab: small second line under a value */
+.tbl td.lr .thint, .tbl td.sub .thint { display: block; }
