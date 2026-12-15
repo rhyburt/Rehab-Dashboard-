@@ -11,7 +11,7 @@
 
   // ================================================================== storage
   const KEY_INDEX = "rehabdash_index", KEY_PLAYER = "rehabdash_p_", KEY_LISTS = "rehabdash_lists";
-  const INDEX_V = 2; // bump when index entries need recomputing (2: modified training split by fixture availability)
+  const INDEX_V = 3; // bump when index entries need recomputing (2: modified split by fixtures; 3: 7-stage pathway)
   const store = {
     getIndex() { try { return JSON.parse(localStorage.getItem(KEY_INDEX) || "[]"); } catch (e) { return []; } },
     setIndex(a) { localStorage.setItem(KEY_INDEX, JSON.stringify(a)); },
@@ -63,7 +63,7 @@
   let route = parseHash();
   let player = null;
   let lists = store.getLists();
-  const ui = { saveStatus: "", editSlots: {}, imp: null, showArchived: false };
+  const ui = { saveStatus: "", editSlots: {}, imp: null, showArchived: false, showEntries: false };
   const X = window.CSVImport;
 
   function parseHash() {
@@ -102,7 +102,7 @@
     const t = String(s || "").toLowerCase();
     if (t.indexOf("modified") >= 0 || t.indexOf("partial") >= 0) return "warn";
     if (t.indexOf("unavailable") >= 0) return "bad";
-    if (t.indexOf("available for selection") >= 0 || t.indexOf("full training") >= 0) return "good";
+    if (t.indexOf("available for selection") >= 0 || t.indexOf("full training") >= 0 || t.indexOf("return to training") >= 0) return "good";
     if (t.indexOf("not available") >= 0) return "warn";
     return "";
   }
@@ -193,7 +193,7 @@
     series.forEach((s) => s.points.forEach((p) => { if (p[1] != null) pts.push(p); }));
     const head = `<figcaption>${o.titleHtml || esc(o.title)}</figcaption>`;
     if (!pts.length) return `<figure class="chart">${head}<div class="chart-empty">${esc(o.empty || "No data yet")}</div></figure>`;
-    const W = 560, H = o.height || 250, m = { l: 54, r: 18, t: 16, b: 42 };
+    const W = o.width || 560, H = o.height || 250, m = { l: 54, r: 18, t: 16, b: 42 };
     const iw = W - m.l - m.r, ih = H - m.t - m.b;
     // x axis: fitted to the data; whole weeks are labelled one by one (every 2/5… on long ranges)
     const vlines = (o.vlines || []).filter((v) => isNum(v.x));
@@ -340,6 +340,7 @@
     const tab = route.tab;
     const calc = C.calcPlayer(player);
     if (tab === "status") return renderStatusLog(calc);
+    if (tab === "report") return renderReport(calc);
     if (tab === "profile") return renderAthlete(calc);
     if (tab === "wellness") return renderWellness(calc);
     if (tab === "gps") return renderGps(calc);
@@ -355,7 +356,7 @@
     const today = C.todayNum();
     const wks = (d) => (d == null ? null : Math.floor((today - d) / 7));
     const dur = (d) => { const w = wks(d); return w == null ? "" : w < 1 ? `${today - d} day${today - d === 1 ? "" : "s"}` : `${w} wk${w === 1 ? "" : "s"}`; };
-    const GROUP_NAME = { red: "unavailable", amber: "modified", green: "in full training" };
+    const GROUP_NAME = { red: "unavailable", amber: "modified", green: "back in training" };
     const card = (e) => {
       const inj = C.dnum(e.injuryDate);
       const wk = inj == null ? null : Math.floor((today - inj) / 7) + 1;
@@ -387,9 +388,9 @@
       (C.dnum(a.injuryDate) || 1e9) - (C.dnum(b.injuryDate) || 1e9) || String(a.name).localeCompare(String(b.name));
     // board sections in order: red, amber, then green split into its two stages (return to training, then available)
     const sectionOf = (e) => (e.group === "green" ? (e.stage === 2 ? "avail" : "rtt") : e.group || "");
-    const GROUPS = [["red", "red", "Unavailable", "Unavailable for training and fixtures"],
-      ["amber", "amber", "Modified training", "Modified / partial training (available for fixtures listed first)"],
-      ["rtt", "green", "Return to training", "Full training, not yet available for fixtures"],
+    const GROUPS = [["red", "red", "Unavailable", "Offloading, gym based + return to running, building pitch parameters"],
+      ["amber", "amber", "Modified training", "Modified (available for fixtures with mods listed first)"],
+      ["rtt", "green", "Return to training", "Back in full training, not yet available for selection"],
       ["avail", "green", "Available for selection", "Available for fixtures"],
       ["", "none", "Status not set", "No Status Log entry yet"]];
     const sections = active.length ? GROUPS.map(([key, colour, title, sub]) => {
@@ -412,7 +413,7 @@
             <span class="b12-since">since ${esc(C.fmtDate(e.rttDate))}</span>
             <span class="b12-bar" title="${pct}% of 12 weeks"><i class="w${Math.round(pct / 5) * 5}"></i></span>
             <span class="b12-wk">${done ? "12 weeks complete" : w < 1 ? `${days} day${days === 1 ? "" : "s"}` : `wk ${w} of 12`}</span>
-            ${done ? btn("archivePlayer", "Archive", { cls: "small", data }) : `<span class="b12-stage">${e.stage === 2 ? "Available" : "Full training"}</span>`}
+            ${done ? btn("archivePlayer", "Archive", { cls: "small", data }) : `<span class="b12-stage">${e.stage === 2 ? "Available" : "Return to training"}</span>`}
           </div>`;
         }).join("")}
       </section>` : "";
@@ -441,7 +442,7 @@
     return `<div class="lib-head"><h1>Settings</h1><p class="sub">Dropdown lists shared by every player on this device</p></div>
       <section class="card">
         <h2 class="ttl">Dropdown lists</h2>
-        <p class="fine">One item per line. You can reword items, but keep the order. The dashboard treats a focus starting with “Pitch” as running volume. It colours availability that mentions “Modified” or “partial” amber (whether or not it says unavailable for fixtures), otherwise “Unavailable” red, and “Full training” or “Available for selection” green.</p>
+        <p class="fine">One item per line. You can reword items, but keep the order. The dashboard treats a focus starting with “Pitch” as running volume. The first seven availability items are the rehab pathway the Status Log stepper and “Move to next stage” follow. It colours availability that mentions “Modified” or “partial” amber (whether or not it says unavailable for fixtures), otherwise “Unavailable” red, and “Return to Training” or “Available for Selection” green.</p>
         <div class="grid-3">
           <label class="field"><span>Availability</span>${inArea("@lists.availability", lists.availability.join("\n"), { kind: "lines", rows: 6 })}</label>
           <label class="field"><span>Current focus (base)</span>${inArea("@lists.focus", lists.focus.join("\n"), { kind: "lines", rows: 6 })}</label>
@@ -791,9 +792,142 @@
     </section>`;
   }
 
-  // ================================================================== status log
-  function renderStatusLog() {
-    const p = player, inj = p.profile.injuryDate;
+  // ================================================================== status log (rehab pathway)
+  const GROUP_COL = { red: "#C8102E", amber: "#E8A317", green: "#2E8B57", "": "#9AA4BB" };
+  const stageParts = (t) => { const m = /^(.*?)\s*\((.*)\)\s*$/.exec(String(t || "")); return m ? [m[1], m[2]] : [String(t || ""), ""]; };
+  // the wording to use for pathway stage i: the Settings list if it still lines up, else the default
+  function pathName(i) {
+    const v = lists.availability[i];
+    return v && C.stageIndex(v) === i ? v : C.PATHWAY[i];
+  }
+  const fmtLong = (n) => (n == null ? "" : new Date(n * 864e5).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }));
+  const fmtShort = (n) => (n == null ? "" : new Date(n * 864e5).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }));
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+  // colour bar of the pathway from injury to today (plus the planned run to the RTP date), as SVG so it prints
+  function timelineSvg(calc, o = {}) {
+    const st = calc.status, today = C.todayNum(), inj = C.dnum(player.profile.injuryDate), rtp = C.dnum(player.profile.rtpDate);
+    const spells = st.spells;
+    if (!spells.length) return `<div class="chart-empty">No Status Log entries yet</div>`;
+    const start = Math.min(inj == null ? spells[0].from : inj, spells[0].from);
+    const planned = rtp != null && rtp > today && st.stageIdx < 6;
+    const end = Math.max(today + 1, planned ? rtp : 0, spells[spells.length - 1].from + 1);
+    const W = 1000, H = o.compact ? 52 : 58, top = 14, bh = 22;
+    const X = (d) => ((d - start) / (end - start)) * W;
+    let g = "";
+    const seg = (x0, x1, fill, label, cls) => {
+      const w = Math.max(0, x1 - x0);
+      g += `<rect x="${x0.toFixed(1)}" y="${top}" width="${w.toFixed(1)}" height="${bh}" fill="${fill}" class="${cls || ""}"/>`;
+      const txt = String(label);
+      if (w > 34) {
+        const max = Math.floor((w - 10) / 6.6);
+        const t = txt.length > max ? txt.slice(0, Math.max(1, max - 1)) + "…" : txt;
+        g += `<text x="${(x0 + 5).toFixed(1)}" y="${top + 15}" class="tl-t${cls === "plan" ? " plan-t" : ""}">${esc(t)}</text>`;
+      }
+    };
+    if (inj != null && spells[0].from > inj) seg(X(inj), X(spells[0].from), "#E3E7EF", "No status logged", "none");
+    spells.forEach((sp, i) => {
+      const to = sp.to != null ? sp.to : Math.max(today, sp.from + 1);
+      seg(X(sp.from), X(to), GROUP_COL[sp.group] || GROUP_COL[""], sp.avail || "Not set");
+    });
+    if (planned) seg(X(Math.max(today, spells[spells.length - 1].from + 1)), X(rtp), "url(#tlplan)", `Planned: ${pathName(6)} →`, "plan");
+    // week labels under the bar
+    let wk = "";
+    if (inj != null) {
+      const nW = Math.ceil((end - inj) / 7), step = nW <= 16 ? 1 : nW <= 32 ? 2 : 4;
+      for (let k = 1; k <= nW; k += step) {
+        const c = inj + (k - 1) * 7 + 3.5;
+        if (c < start || c > end) continue;
+        wk += `<text x="${X(c).toFixed(1)}" y="${top + bh + 13}" class="tl-wk">wk ${k}</text>`;
+      }
+    }
+    const tx = X(today);
+    const todayMark = today >= start && today <= end ? `<line x1="${tx.toFixed(1)}" x2="${tx.toFixed(1)}" y1="${top - 3}" y2="${top + bh + 3}" class="tl-today"/><text x="${tx.toFixed(1)}" y="${top - 5}" class="tl-today-t"${tx > W - 30 ? ' text-anchor="end"' : ""}>Today</text>` : "";
+    const defs = `<defs><pattern id="tlplan" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#E8F5EE"/><rect width="5" height="10" fill="#fff"/></pattern></defs>`;
+    const outline = planned ? `<rect x="${X(Math.max(today, spells[spells.length - 1].from + 1)).toFixed(1)}" y="${top}" width="${(X(rtp) - X(Math.max(today, spells[spells.length - 1].from + 1))).toFixed(1)}" height="${bh}" class="tl-plan-o"/>` : "";
+    return `<svg class="tl-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Status timeline">${defs}<g>${g}${outline}</g>${wk}${todayMark}</svg>`;
+  }
+
+  // criteria of one phase of a region as table rows (criterion, current, target, met)
+  function critRows(name, calc, ph) {
+    const reg = player.regions[name], rc = calc.regions[name];
+    return reg.criteria.slice(ph * C.CRIT_PER_PHASE, (ph + 1) * C.CRIT_PER_PHASE).map((c, k) => {
+      const cc = rc.criteria[ph * C.CRIT_PER_PHASE + k];
+      if (!cc.defined) return "";
+      const manual = !c.test || C.isManual(c.test);
+      const asPct = c.measure === "LSI" || C.isGpsTest(c.test);
+      const target = manual || !isNum(c.thr) ? "manual" : `${c.op === "≤" ? "≤ " : ""}${asPct ? C.fmtPct(c.thr) : C.fmt1(c.thr)}`;
+      const met = cc.met === "Y" ? `<span class="y">✓${cc.dateMet != null ? " " + esc(fmtShort(cc.dateMet)) : ""}</span>`
+        : cc.met === "N" ? `<span class="no">✕</span>` : `<span class="ip">${manual ? "To confirm" : "No data"}</span>`;
+      return `<tr><td>${esc(c.text)}</td><td class="n">${esc(cc.curText || (manual ? "" : "—"))}</td><td class="n">${esc(target)}</td><td class="n">${met}</td></tr>`;
+    }).join("");
+  }
+  // current phase and the next one of a region
+  function critTable(name, calc, o = {}) {
+    const rc = calc.regions[name];
+    const phs = rc.curIdx < 0 ? [] : [rc.curIdx, rc.curIdx + 1].filter((i) => i < rc.phases.length);
+    if (!phs.length) return `<p class="fine">All phases cleared.</p>`;
+    const body = phs.map((i) => `<tr class="sec-row"><td colspan="4">${esc(rc.phases[i].name)}${i === rc.curIdx ? " · current" : " · next"}<span class="sec-n">${esc(rc.phases[i].metText)}</span></td></tr>${critRows(name, calc, i) || `<tr><td colspan="4" class="mute">No criteria set for this phase</td></tr>`}`).join("");
+    return `<table class="${o.cls || "tbl crit-mini"}"><thead><tr><th>Criterion</th><th class="n">Current</th><th class="n">Target</th><th class="n">Met</th></tr></thead><tbody>${body}</tbody></table>`;
+  }
+
+  function renderStatusLog(calc) {
+    const p = player, inj = p.profile.injuryDate, st = calc.status, cur = st.stageIdx, pid = encodeURIComponent(p.id);
+    const today = C.todayNum();
+    // ---- stepper
+    const steps = C.PATHWAY.map((_, i) => {
+      const [main, sub] = stageParts(pathName(i)), grp = C.availGroup(C.PATHWAY[i]);
+      const state = cur < 0 ? "todo" : i < cur ? "done" : i === cur ? "cur" : "todo";
+      const when = i === cur ? `Current · ${plural(st.daysInStage, "day")}` : st.reached[i] != null && i < cur ? `✓ ${fmtShort(st.reached[i])}` : "";
+      return `<li class="pstep ${grp} ${state}"><span class="pn">${i + 1}</span><span class="pt"><b>${esc(main)}</b>${sub ? `<span class="ps">${esc(sub)}</span>` : ""}</span>${when ? `<em>${esc(when)}</em>` : ""}</li>`;
+    }).join("");
+    const latestIdx = st.latest ? p.statusLog.indexOf(st.latest) : -1;
+    // ---- summary strip
+    const rev = C.dnum(p.handover.review);
+    const revHint = rev == null ? "Not set" : rev < today ? `Overdue by ${plural(today - rev, "day")}` : rev === today ? "Today" : `In ${plural(rev - today, "day")}`;
+    const nextBtn = cur < 0 ? btn("moveStage", `Start pathway: ${esc(stageParts(pathName(0))[0])} →`, { cls: "primary" })
+      : cur < 6 ? btn("moveStage", `Move to next stage →`, { cls: "primary", title: `Add an entry dated today: ${pathName(cur + 1)}` })
+      : `<span class="badge good">Final stage reached</span>`;
+    const strip = `<div class="stage-strip">
+        <div class="sbox"><span class="tlbl">Current stage</span><div class="avail ${availClass(st.latest ? st.latest.avail : "")}">${esc(st.latest ? st.latest.avail || "Not set" : "Not started")}</div></div>
+        <div class="sbox"><span class="tlbl">Days in stage</span><div class="out big">${st.daysInStage == null ? "—" : st.daysInStage}</div><span class="thint">${st.stageSince == null ? "" : `since ${esc(C.fmtDate(st.stageSince))}${st.stageWk == null ? "" : ` · wk ${st.stageWk}`}`}</span></div>
+        <div class="sbox"><span class="tlbl">Next review</span>${inDate("handover.review", p.handover.review, { label: "Next review date" })}<span class="thint ${rev != null && rev < today ? "late" : ""}">${esc(revHint)}</span></div>
+        <div class="sbox grow next"><span class="tlbl">Next stage</span><div class="next-n">${cur < 6 ? esc(pathName(cur + 1)) : "—"}</div>${nextBtn}</div>
+      </div>`;
+    const focusRow = st.latest ? `<div class="cur-edit">
+        <label class="field"><span class="tlbl">Current focus</span>${inSel(`statusLog.${latestIdx}.focus`, st.latest.focus, [""].concat(lists.focus), { label: "Current focus" })}</label>
+        <div class="field"><span class="tlbl">Pitch add-ons</span><div class="addon-ticks">${C.ADDONS.map((a) => `<label class="tick small">${inCheck(`statusLog.${latestIdx}.addons.${a.key}`, !!st.latest.addons[a.key], { label: a.label })}<span>${esc(a.label)}</span></label>`).join("")}</div></div>
+        <label class="field grow"><span class="tlbl">Note on this entry (${esc(C.fmtDate(st.latest.date))})</span>${inText(`statusLog.${latestIdx}.notes`, st.latest.notes, { ph: "Optional, e.g. cleared by consultant", label: "Note" })}</label>
+      </div>` : "";
+    const pathCard = `<section class="card">
+      <div class="card-head"><h2 class="ttl">Rehab pathway</h2><span class="fine">${st.latest ? `Headline: ${esc(st.headline || "—")}` : ""}</span></div>
+      <ol class="path">${steps}</ol>
+      ${strip}${focusRow}
+      <p class="fine">“Move to next stage” adds an entry dated today that copies the current focus and add-ons. Change the date in “Edit entries” if it happened on another day.</p>
+    </section>`;
+
+    // ---- exit criteria from the region tabs
+    const regs = calc.ticked.length ? calc.ticked : [calc.chartRegion];
+    const gps = calc.gps;
+    const critCard = `<section class="card">
+      <h2 class="ttl">What's needed to progress · exit criteria</h2>
+      <div class="crit-grid">${regs.map((r) => {
+        const rc = calc.regions[r];
+        return `<div class="crit-reg"><div class="crit-h"><a class="inline b" href="#/p/${pid}/${slug(r)}">${esc(C.regionTitle(r))}</a><span class="fine">${esc(rc.clearedText)} phases cleared</span></div>${critTable(r, calc)}</div>`;
+      }).join("")}</div>
+      ${cur >= 2 ? `<p class="fine">GPS return-to-sport criteria: <b>${gps.yCount} / 6</b> · <span class="badge ${statusClass(gps.rtsStatus)}">${esc(gps.rtsStatus)}</span> · <a class="inline" href="#/p/${pid}/gps">GPS tab →</a></p>` : ""}
+      <p class="fine">The current and next phase of ${calc.ticked.length ? "each region ticked on the Dashboard" : "the chart region (tick regions on the Dashboard to choose)"}. Criteria and thresholds are set on the region tabs.</p>
+    </section>`;
+
+    // ---- compact history
+    const spells = st.spells.slice().reverse();
+    const hist = spells.length ? `<ol class="spells">${spells.map((sp) => {
+      const range = `${C.fmtDate(sp.from)} → ${sp.to == null ? "now" : C.fmtDate(sp.to)}`;
+      return `<li class="spell ${sp.group || "none"}${sp.to == null ? " now" : ""}"><span class="sp-dot"></span>
+        <div class="sp-main"><div class="sp-t"><b>${esc(sp.avail || "Not set")}</b><span class="sp-d">${esc(range)} · ${esc(plural(sp.days, "day"))}${sp.wk == null ? "" : ` · from wk ${sp.wk}`}</span></div>
+        ${sp.headline ? `<div class="sp-h">${esc(sp.headline)}</div>` : ""}${sp.notes.length ? `<div class="sp-n">${sp.notes.map(esc).join(" · ")}</div>` : ""}</div></li>`;
+    }).join("")}</ol>` : `<p class="fine">No entries yet. Start the pathway above.</p>`;
+
     const rows = p.statusLog.map((e, i) => {
       const base = `statusLog.${i}`;
       const wk = C.weekOf(e.date, inj);
@@ -808,13 +942,147 @@
         <td>${btn("delRow", "✕", { cls: "x", data: { path: "statusLog", idx: i }, title: "Delete entry" })}</td>
       </tr>`;
     }).join("");
-    return `<div class="pg-head"><h1>Status Log — availability & current focus</h1>
-        <p class="fine">Add an entry whenever the player's availability or focus changes. The newest entry (by date) drives the Dashboard headline, and the list itself is the stage history. Pitch add-ons stack, so keep earlier ticks on as you add new ones. New entries copy the previous one.</p></div>
-      <section class="card">
-        <div class="card-head"><h2 class="ttl">Entries</h2>${btn("addStatus", "+ Add entry", { cls: "primary" })}</div>
-        ${rows ? `<div class="scroll" data-scroll="status"><table class="tbl entry status-tbl"><thead><tr><th>Date</th><th class="c">Wk</th><th>Availability</th><th>Current focus (base)</th>${C.ADDONS.map((a) => `<th class="c rot">${esc(a.label)}</th>`).join("")}<th>Headline (auto)</th><th>Notes</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
-          : `<p class="fine">No entries yet. Add the first one to set the dashboard headline.</p>`}
-      </section>`;
+    const table = ui.showEntries ? `<div class="entries">
+        <div class="card-head"><h3 class="sub-ttl">All entries</h3>${btn("addStatus", "+ Add entry", { cls: "small" })}</div>
+        ${rows ? `<div class="scroll" data-scroll="status"><table class="tbl entry status-tbl"><thead><tr><th>Date</th><th class="c">Wk</th><th>Availability</th><th>Current focus (base)</th>${C.ADDONS.map((a) => `<th class="c rot">${esc(a.label)}</th>`).join("")}<th>Headline (auto)</th><th>Notes</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="fine">No entries yet.</p>`}
+      </div>` : "";
+    const histCard = `<section class="card">
+      <div class="card-head"><h2 class="ttl">History</h2>${btn("toggleEntries", ui.showEntries ? "Hide entries" : `Edit entries (${p.statusLog.length})`, { cls: "small" })}</div>
+      ${timelineSvg(calc)}
+      ${hist}${table}
+    </section>`;
+
+    return `<div class="pg-head pg-head-row"><div><h1>Status Log — rehab pathway</h1>
+        <p class="fine">Where the player is on the pathway, what's needed to progress, and how they got here. The newest entry (by date) drives the Dashboard headline, the squad board and the return lines on the GPS and Strength tabs.</p></div>
+        <a class="btn primary hr-btn" href="#/p/${pid}/report">Print handover report</a></div>
+      ${pathCard}${critCard}${histCard}`;
+  }
+
+  // ================================================================== handover report (one A4 page)
+  function renderReport(calc) {
+    const p = player, pr = p.profile, st = calc.status, h = p.handover, pid = encodeURIComponent(p.id);
+    const today = C.todayNum(), inj = C.dnum(pr.injuryDate), rtp = C.dnum(pr.rtpDate);
+    const lines = (t) => String(t || "").split("\n").map((x) => x.trim()).filter(Boolean);
+    const dash = (v) => (v == null || v === "" ? "—" : v);
+    const grp = st.group || "";
+    const stageNo = st.stageIdx >= 0 ? ` · stage ${st.stageIdx + 1} of 7` : "";
+    const sinceTxt = st.stageSince == null ? "" : ` · since ${fmtShort(st.stageSince)}${st.stageWk == null ? "" : ` (wk ${st.stageWk})`}`;
+    const nameGrp = { red: "Unavailable (red)", amber: "Modified (amber)", green: "Green" }[grp] || "Not set";
+    const editable = (path, value, rows, ph) => `<textarea class="in area hr-edit no-print" data-bind="${path}" data-kind="text" rows="${rows}" placeholder="${esc(ph)}" aria-label="${esc(ph)}">${esc(value)}</textarea>`;
+    const bullets = (t, empty) => { const L = lines(t); return L.length ? `<ul class="hr-print">${L.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="hr-print mute">${esc(empty)}</p>`; };
+
+    // events under the timeline
+    const ev = [];
+    if (inj != null) ev.push(`<span><i class="dot r"></i><b>${esc(fmtShort(inj))}</b> injury</span>`);
+    st.spells.forEach((sp) => ev.push(`<span><i class="dot ${sp.group ? sp.group.charAt(0) : "n"}"></i><b>${esc(fmtShort(sp.from))}</b> ${esc(sp.avail)}</span>`));
+    if (rtp != null && rtp > today && st.stageIdx < 6) ev.push(`<span><i class="dot plan"></i><b>${esc(fmtShort(rtp))}</b> target: ${esc(pathName(6))}</span>`);
+
+    // region phases and criteria
+    const rn = calc.chartRegion, rc = calc.regions[rn];
+    const phases = rc.phases.map((ph) => {
+      const cls = ph.cleared ? "done" : ph.p === rc.curIdx ? "cur" : "todo";
+      return `<div class="ph ${cls}"><b>${esc(ph.name)}</b><em>${ph.cleared ? "✓ " : ""}${esc(ph.defined ? `${ph.met} / ${ph.defined}` : "—")}${ph.p === rc.curIdx ? " · current" : ""}</em></div>`;
+    }).join("");
+
+    // key tests (latest), grouped by block, rows with data only
+    let lastBlock = null;
+    const tests = rc.list.filter((s) => s.l != null || s.r != null).slice(0, 12).map((s) => {
+      const head = s.block !== lastBlock ? `<tr class="sec-row"><td colspan="5">${esc(s.blockLabel)}${s.date != null ? ` · ${esc(fmtShort(s.date))}` : ""}</td></tr>` : "";
+      lastBlock = s.block;
+      return `${head}<tr><td>${esc(s.name)}${s.bilateral ? ' <span class="mute">· bilateral</span>' : ""}</td><td class="n">${esc(num(s.l))}</td><td class="n">${s.bilateral ? "" : esc(num(s.r))}</td>` +
+        `<td class="n">${s.lsi == null ? "" : `<span class="pill ${lsiClass(s.lsi)}">${esc(C.fmtPct(s.lsi))}</span>`}</td><td class="n">${esc(s.deltaText)}</td></tr>`;
+    }).join("");
+
+    // GPS: baseline vs latest week, and % of baseline by week
+    const gc = calc.gps, base = p.gps.baseline;
+    const fmtG = (m, v) => (v == null ? "" : m.key === "top" ? C.fmt1(v) : C.fmtInt(v));
+    const gpsRows = C.GPS_METRICS.map((m) => {
+      const r = gc.latestRatio[m.key];
+      return `<tr><td>${esc(m.label)}</td><td class="n">${esc(fmtG(m, base[m.key]))}</td><td class="n">${gc.latest ? esc(fmtG(m, gc.latest[m.key])) : ""}</td><td class="n">${r == null ? "" : `<span class="pill ${ratioClass(r, 0.9, 0.8)}">${esc(C.fmtPct(r))}</span>`}</td></tr>`;
+    }).join("");
+    const ratioSeries = [["td", "Total distance", 0], ["hsr", "HSR", 1], ["sd", "Sprint distance", 2], ["top", "Top speed", 3]].map(([k, name, ci]) => ({
+      name, ci, points: gc.weeks.map((w) => [w.wk, w.n && isNum(base[k]) && base[k] ? w[k] / base[k] : null]).filter((pt) => pt[1] != null),
+    })).filter((s) => s.points.length);
+    const gpsChart = chart({ title: "% of baseline by rehab week", kind: "pct", zero: true, target: 1, targetLabel: "baseline", series: ratioSeries, vlines: returnLines(calc), empty: "No on-pitch GPS weeks with a baseline yet", width: 470, height: 215 });
+    const tgt = isNum(p.settings.lsiTarget) ? p.settings.lsiTarget : 0.9;
+    const lsiChart = chart({ title: `${C.regionTitle(rn)} strength · LSI by rehab week`, kind: "pct", target: tgt, series: C.lsiSeries(rc, "str").slice(0, 3), empty: "No strength LSI values yet", width: 470, height: 190 });
+
+    // wellness, growth
+    const wm = calc.wellness.measures;
+    const wl = calc.wellness.lastDate;
+    const nrs = wm.map((m) => `<div><b class="${nrsClass(m.latest)}">${m.latest == null ? "—" : esc(C.fmtNum(m.latest))}</b><span>${esc(m.label.replace(/^Pain /, "").replace("(24 h)", "").trim())}</span></div>`).join("");
+    const gr = calc.growth;
+    const growthRows = [["Age", calc.age == null ? "" : C.fmt1(calc.age) + " yrs"], ["% predicted adult height", gr.pctPah == null ? "" : C.fmt1(gr.pctPah) + "%"],
+      ["Maturity", calc.maturity], ["Growth rate", gr.rate == null ? "" : C.fmt1(gr.rate) + " cm/yr"]]
+      .map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${esc(dash(v))}</b></div>`).join("");
+    const matFlag = /circa/i.test(calc.maturity) ? `<div class="flag w">⚠ Circa-PHV: monitor total load and sprint volume</div>` : "";
+
+    // what return to play still needs: every open criterion from the current phase on
+    const openAll = rc.curIdx < 0 ? [] : rc.phases.slice(rc.curIdx).reduce((a, ph) => a.concat(ph.open), []);
+    const needs = openAll.length ? openAll.join(" · ") : "All region criteria met";
+    const gpsNeed = gc.rtsStatus !== "READY" ? ` · GPS return-to-sport criteria (${gc.yCount} / 6 met)` : "";
+
+    const page = `<div class="hr-page">
+      <div class="hr-head">
+        <div>
+          <div class="t">Academy Medical · Player Handover Report</div>
+          <div class="name">${esc(pr.name || "Unnamed player")}</div>
+          <div class="sub">${esc(pr.position || "")}${pr.position && pr.injury ? " &nbsp;|&nbsp; " : ""}<b>${esc(pr.injury || "")}${pr.side ? ` (${pr.side === "L" ? "left" : "right"})` : ""}</b></div>
+        </div>
+        <div class="meta">
+          <div>Report date <b>${esc(new Date(today * 864e5).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }))}</b><br>For coach, manager &amp; medical meeting</div>
+          <div class="prep">Prepared by: <input class="in hr-in hr-edit no-print" type="text" data-bind="handover.preparedBy" data-kind="text" value="${esc(h.preparedBy)}" placeholder="name" aria-label="Prepared by" autocomplete="off"><span class="hr-print-i">${h.preparedBy ? esc(h.preparedBy) : "____________________"}</span></div>
+        </div>
+      </div>
+      <div class="facts">
+        <div class="fact"><span>Injury date</span><b>${esc(dash(fmtLong(inj)))}</b></div>
+        <div class="fact"><span>Days post injury</span><b>${calc.daysPost == null ? "—" : esc(plural(calc.daysPost, "day"))}</b></div>
+        <div class="fact"><span>Rehab week</span><b>${calc.weekOfRehab == null ? "—" : "Week " + calc.weekOfRehab}</b></div>
+        <div class="fact"><span>Planned return to play</span><b>${esc(dash(fmtLong(rtp)))}</b></div>
+        <div class="fact"><span>Weeks to planned RTP</span><b>${calc.weeksToRtp == null ? "—" : calc.weeksToRtp >= 0 ? C.fmt1(calc.weeksToRtp) + " wks" : C.fmt1(-calc.weeksToRtp) + " wks past"}</b></div>
+      </div>
+      <div class="hr-status">
+        <div class="sbadge ${grp || "none"}">
+          <div class="lbl">● Current status · ${esc(nameGrp)}${esc(stageNo)}${esc(sinceTxt)}</div>
+          <div class="val">${esc(st.latest ? st.latest.avail || "Not set" : "No Status Log entry yet")}</div>
+          <div class="hl">${esc(st.headline && st.headline !== "—" ? st.headline : "")}</div>
+        </div>
+        <div class="coach"><div class="lbl">In short, for the coach</div>
+          ${editable("handover.coach", h.coach, 3, "One point per line, e.g. Not selectable for this weekend")}${bullets(h.coach, "—")}</div>
+      </div>
+      <div><h2>Status timeline</h2>${timelineSvg(calc, { compact: true })}<div class="events">${ev.join("")}</div></div>
+      <div><h2>Rehab phase · ${esc(C.regionTitle(rn))} · ${esc(rc.clearedText)} phases cleared</h2><div class="phases">${phases}</div></div>
+      <div class="cols">
+        <div>
+          <h2>Exit criteria · current and next phase</h2>${critTable(rn, calc, { cls: "hr-tbl" })}
+          <h2 class="mt">Key tests · latest (${pr.side ? (pr.side === "L" ? "left" : "right") + " = injured" : "injured side not set"})</h2>
+          ${tests ? `<table class="hr-tbl"><thead><tr><th>Test</th><th class="n">Left</th><th class="n">Right</th><th class="n">LSI</th><th class="n">Δ last</th></tr></thead><tbody>${tests}</tbody></table>` : `<p class="mute">No tests logged on the ${esc(C.regionTitle(rn))} tab yet.</p>`}
+          <p class="note">LSI = injured ÷ uninjured side. Green ≥ ${esc(C.fmtPct(tgt))} (dashboard LSI target).</p>
+        </div>
+        <div>
+          <h2>GPS · on-pitch load vs pre-injury baseline</h2>
+          <table class="hr-tbl"><thead><tr><th>Metric</th><th class="n">Baseline</th><th class="n">${gc.latestWeek ? "Wk " + gc.latestWeek : "Latest"}</th><th class="n">% base</th></tr></thead><tbody>${gpsRows}</tbody></table>
+          <p class="note">Weekly totals; top speed = max. GPS RTS criteria: ${gc.yCount} / 6 met · ${esc(gc.rtsStatus)}.</p>
+          ${gpsChart}${lsiChart}
+        </div>
+      </div>
+      <div class="mini">
+        <div class="box"><div class="k">Pain &amp; wellness${wl != null ? " · " + esc(fmtShort(wl)) : ""} (0–10)</div><div class="nrs">${nrs}</div></div>
+        <div class="box"><div class="k">Growth &amp; maturity</div>${growthRows}${matFlag}</div>
+        <div class="box"><div class="k">Risk &amp; considerations</div>${editable("handover.risks", h.risks, 3, "One point per line")}${bullets(h.risks, "—")}</div>
+      </div>
+      <div><h2>Plan · next 2 weeks</h2>
+        <div class="plangrid">
+          <div>${editable("handover.plan", h.plan, 3, "One step per line, e.g. Wk 9: full training, 2 max-velocity exposures")}${lines(h.plan).length ? `<ol class="hr-print">${lines(h.plan).map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : `<p class="hr-print mute">—</p>`}</div>
+          <div><b>Return-to-play sign-off needs:</b> ${esc(needs + gpsNeed)}.<br><span class="mute">Next review: ${esc(p.handover.review ? new Date(C.dnum(p.handover.review) * 864e5).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "not set")}.</span></div>
+        </div>
+      </div>
+      <div class="sign"><div>Physio</div><div>S&amp;C coach</div><div>Lead coach</div><div>Date</div></div>
+      <div class="hr-foot"><span>Rehab Dashboard · printable handover</span><span>Page 1 of 1</span></div>
+    </div>`;
+    return `<div class="hr-bar no-print"><a class="btn" href="#/p/${pid}/status">← Status Log</a>
+        <span class="fine">Fill in the cream boxes (they print as plain text), then print or save as PDF. One A4 page, portrait.</span>
+        <span class="spacer"></span>${btn("print", "Print / save as PDF", { cls: "primary" })}</div>${page}`;
   }
 
   // ================================================================== region tab
@@ -972,7 +1240,7 @@
         ${chart({ title: "Weekly HSR & sprint distance (m)", kind: "int", zero: true, vlines, series: gpsSeries(gc, "hsr", "HSR (m)", 0).concat(gpsSeries(gc, "sd", "SD (m)", 1)), empty: "No sessions logged yet", fmtTip: (v) => C.fmtInt(v) + " m" })}
         ${chart({ title: "Weekly top speed (m/s)", kind: "dec", legend: gc.ag.any, vlines, series: gpsSeries(gc, "top", "Top speed (m/s)", 0, true), empty: "No sessions logged yet", fmtTip: (v) => C.fmt1(v) + " m/s" })}
       </div>
-      <p class="fine">Solid lines = true on-pitch sessions; dashed lines = Alter-G sessions. Green vertical lines mark the return to training (first full-training or available entry) and the return to fixtures (first entry available for fixtures) from the Status Log. % of baseline, the GPS exit criteria and the Dashboard chips use on-pitch sessions only. Lines stop at the latest logged week; a week with no on-pitch sessions plots as 0 (top speed leaves a gap).</p>
+      <p class="fine">Solid lines = true on-pitch sessions; dashed lines = Alter-G sessions. Green vertical lines mark the return to training (first Return to Training or Available for Selection entry) and the return to fixtures (first entry available for fixtures) from the Status Log. % of baseline, the GPS exit criteria and the Dashboard chips use on-pitch sessions only. Lines stop at the latest logged week; a week with no on-pitch sessions plots as 0 (top speed leaves a gap).</p>
     </section>`;
     const pctCell = (v) => `<td class="c ${ratioClass(v, 1, 0.8)}">${esc(C.fmtPct(v))}</td>`;
     const ratio = (w, k) => (w.n && isNum(g.baseline[k]) && g.baseline[k] !== 0 ? w[k] / g.baseline[k] : null);
@@ -1638,6 +1906,21 @@
       touch(); renderNow();
       focusLast(`[data-scroll="status"] tbody tr:last-child input[type=date]`);
     },
+    toggleEntries() { ui.showEntries = !ui.showEntries; renderNow(); },
+    // pathway: add an entry dated today at the next stage, copying focus and add-ons
+    moveStage() {
+      const st = C.calcStatus(player, C.calcGps(player));
+      const next = st.stageIdx + 1;
+      if (next > 6) return;
+      const prev = st.latest;
+      const row = C.newStatusRow(next === 0 && player.profile.injuryDate ? player.profile.injuryDate : C.todayIso(), prev);
+      row.avail = pathName(next);
+      row.notes = "";
+      player.statusLog.push(row);
+      sortByDate(player.statusLog);
+      touch(); renderNow();
+      toast(`Moved to ${row.avail} · ${C.fmtDate(row.date, true)}`);
+    },
     perfShowAll(d) { if (ui.imp) { ui.imp.showAll[d.slug] = !ui.imp.showAll[d.slug]; renderNow(); } },
     removeMetric(d) {
       confirmModal(`Stop tracking ${d.name}?`, "The metric and all its values are removed from this player. You can import it again later.", "Delete", () => {
@@ -1866,6 +2149,12 @@
       player = null;
     }
     if (route.page === "settings") lists = store.getLists();
+    // the handover report prints on one portrait A4 page; every other tab prints landscape
+    const isReport = route.page === "player" && route.tab === "report";
+    const pl = document.getElementById("printLandscape"), prp = document.getElementById("printReport");
+    if (pl) pl.disabled = isReport;
+    if (prp) prp.disabled = !isReport;
+    document.body.classList.toggle("report-mode", isReport);
     renderNow();
     if (!prev || prev.page !== route.page || prev.tab !== route.tab || prev.id !== route.id) window.scrollTo(0, 0);
   }

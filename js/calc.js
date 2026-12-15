@@ -47,20 +47,27 @@
     { measure: "Top Speed (m/s) — % of baseline", goal: "≥ 95% baseline" },
   ];
 
-  const AVAIL = ["Unavailable — training & fixtures", "Modified / partial training (unavailable for fixtures)",
-    "Modified / partial training (available for fixtures)", "Full training — not available for fixtures", "Available for selection"];
-  // the single "Modified / partial training" option was split in two; old entries meant not playing
-  // matches the old wording with any spacing/case, e.g. "Modified/Partial Training"
-  const isOldModified = (v) => /^\s*modified\s*\/\s*partial\s+training\s*$/i.test(str(v));
-  const migrateAvail = (v) => (isOldModified(v) ? AVAIL[1] : str(v));
-  // saved availability lists: swap the old single option for the two new ones
+  // the rehab pathway, in order: three red (unavailable), two amber (modified), two green
+  const AVAIL = ["Unavailable (offloading injury site)", "Unavailable (gym based + return to running)",
+    "Unavailable (building pitch parameters)", "Modified (unavailable for fixtures)", "Modified (available for fixtures with mods)",
+    "Return to Training", "Available for Selection"];
+  // older wordings -> the pathway stage they meant (any spacing/case, e.g. "Modified/Partial Training")
+  const OLD_AVAIL = [
+    [/^\s*unavailable\s*[—–-]?\s*training\s*(&|and)\s*fixtures\s*$/i, 0],
+    [/^\s*unavailable\s*$/i, 0],
+    [/^\s*modified\s*\/\s*partial\s+training\s*$/i, 3],
+    [/^\s*modified\s*\/\s*partial\s+training\s*\(\s*unavailable\s+for\s+fixtures\s*\)\s*$/i, 3],
+    [/^\s*modified\s*\/\s*partial\s+training\s*\(\s*available\s+for\s+fixtures\s*\)\s*$/i, 4],
+    [/^\s*modified\s*\(\s*available\s+for\s+fixtures\s*\)\s*$/i, 4],
+    [/^\s*full\s+training\s*[—–-]?\s*not\s+available\s+for\s+fixtures\s*$/i, 5],
+    [/^\s*Available for selection\s*$/, 6],
+  ];
+  const oldStage = (v) => { const hit = OLD_AVAIL.find(([re]) => re.test(str(v))); return hit ? hit[1] : -1; };
+  const migrateAvail = (v) => { const i = oldStage(v); return i >= 0 ? AVAIL[i] : str(v); };
+  // saved availability lists from before the 7-stage pathway: swap in the pathway, keeping any custom items after it
   function migrateAvailList(list) {
-    if (!Array.isArray(list)) return list;
-    const i = list.findIndex(isOldModified);
-    if (i < 0) return list;
-    const out = list.slice();
-    out.splice(i, 1, ...[AVAIL[1], AVAIL[2]].filter((v) => out.indexOf(v) < 0));
-    return out;
+    if (!Array.isArray(list) || !list.some((v) => oldStage(v) >= 0)) return list;
+    return AVAIL.concat(list.filter((v) => oldStage(v) < 0 && AVAIL.indexOf(v) < 0));
   }
   const FOCUS = ["Gym-based — strength focus", "Gym-based — strength + plyometric focus",
     "Pitch-based — linear running / volume focus", "Full training — cleared"];
@@ -249,6 +256,8 @@
       strength: newStrength(),
       settings: { ticks: {}, lsiTarget: 0.9, chartRegion: "", chartSlot: {} },
       statusLog: [],
+      // handover report notes and the next review date (Status Log tab)
+      handover: { review: "", coach: "", plan: "", risks: "", preparedBy: "" },
       regions,
       gps: {
         criteria: GPS_RTS.map((c) => ({ goal: c.goal, achieved: "", dateMet: "", notes: "" })),
@@ -377,6 +386,9 @@
       if (isNum(raw.settings.lsiTarget)) p.settings.lsiTarget = raw.settings.lsiTarget;
       p.settings.chartRegion = REGIONS.indexOf(raw.settings.chartRegion) >= 0 ? raw.settings.chartRegion : "";
       if (raw.settings.chartSlot && typeof raw.settings.chartSlot === "object") p.settings.chartSlot = Object.assign({}, raw.settings.chartSlot);
+    }
+    if (raw.handover && typeof raw.handover === "object") {
+      Object.keys(p.handover).forEach((k) => { p.handover[k] = str(raw.handover[k]); });
     }
     if (Array.isArray(raw.statusLog)) {
       p.statusLog = raw.statusLog.map((e) => {
@@ -521,8 +533,8 @@
       Object.assign(s, { type: "Rehab", alterg: true, bw, td, top, notes: NOTE });
       p.gps.sessions.push(s);
     });
-    [["2026-08-10", AVAIL[0], FOCUS[0], []], ["2026-09-14", AVAIL[0], FOCUS[1], []], ["2026-10-12", AVAIL[0], FOCUS[2], []],
-      ["2026-10-19", AVAIL[0], FOCUS[2], ["acc"]]].forEach(([date, avail, focus, ticks]) => {
+    [["2026-08-10", AVAIL[0], FOCUS[0], []], ["2026-09-14", AVAIL[1], FOCUS[1], []], ["2026-10-12", AVAIL[2], FOCUS[2], []],
+      ["2026-10-19", AVAIL[2], FOCUS[2], ["acc"]]].forEach(([date, avail, focus, ticks]) => {
       const e = newStatusRow(date);
       e.avail = avail; e.focus = focus; e.notes = NOTE;
       ticks.forEach((k) => { e.addons[k] = true; });
@@ -715,7 +727,7 @@
     if (!t.trim()) return "";
     if (t.indexOf("modified") >= 0 || t.indexOf("partial") >= 0) return "amber";
     if (t.indexOf("unavailable") >= 0) return "red";
-    if (t.indexOf("full training") >= 0 || t.indexOf("available") >= 0) return "green";
+    if (t.indexOf("full training") >= 0 || t.indexOf("available") >= 0 || t.indexOf("return to training") >= 0) return "green";
     return "";
   }
   // within green: return to training first, then available for selection.
@@ -723,6 +735,16 @@
   const amberAvailable = (text) => availGroup(text) === "amber" && /available for fixtures/i.test(str(text)) &&
     !/(unavailable|not available) for fixtures/i.test(str(text));
   const availStage = (text) => (/available for selection/i.test(str(text)) ? 2 : availGroup(text) === "green" || amberAvailable(text) ? 1 : 0);
+  // position on the 7-stage pathway (0-6); custom wordings fall back to their colour; -1 = not set
+  function stageIndex(text) {
+    const t = migrateAvail(text), i = AVAIL.indexOf(t);
+    if (i >= 0) return i;
+    const g = availGroup(t);
+    if (g === "red") return 0;
+    if (g === "amber") return amberAvailable(t) ? 4 : 3;
+    if (g === "green") return /available for selection/i.test(t) ? 6 : 5;
+    return -1;
+  }
 
   // the current colour group, when this spell in it began, and when the current green spell (return to training) began
   function boardStatus(sorted) {
@@ -771,7 +793,27 @@
     // first day back in training (first green entry) and first day available for fixtures
     const returnToTraining = earliest((e) => availGroup(e.avail) === "green");
     const returnToFixtures = earliest((e) => /available for selection/i.test(str(e.avail)) || amberAvailable(e.avail));
+    // spells: runs of consecutive entries at the same pathway stage (the compact history)
+    const spells = [];
+    sorted.forEach((s) => {
+      const idx = stageIndex(s.e.avail), last = spells[spells.length - 1];
+      if (last && last.idx === idx && last.avail === str(s.e.avail)) { last.entries.push(s.e); return; }
+      if (last) last.to = s.d;
+      spells.push({ idx, avail: str(s.e.avail), group: availGroup(s.e.avail), from: s.d, to: null, wk: wkOf(s.d), entries: [s.e] });
+    });
+    const today = todayNum();
+    spells.forEach((sp) => {
+      sp.days = (sp.to == null ? today : sp.to) - sp.from;
+      const last = sp.entries[sp.entries.length - 1];
+      sp.headline = headline(last);
+      sp.notes = sp.entries.map((e) => str(e.notes).trim()).filter((n, i, all) => n && all.indexOf(n) === i);
+    });
+    const cur = spells.length ? spells[spells.length - 1] : null;
+    // first date each pathway stage was reached
+    const reached = AVAIL.map((_, i) => { const sp = spells.find((x) => x.idx === i); return sp ? sp.from : null; });
     return {
+      stageIdx: cur ? cur.idx : -1, stageSince: cur ? cur.from : null, daysInStage: cur ? Math.max(0, today - cur.from) : null,
+      stageWk: cur ? cur.wk : null, spells, reached,
       latest,
       returnToTraining, returnToFixtures,
       availability: latest ? str(latest.avail) : "Not set — add an entry on the Status Log tab",
@@ -980,12 +1022,12 @@
 
   const Calc = {
     REGIONS, PHASES, CRIT_PER_PHASE, SLOTS, SPARE, MANUAL, JUMP_BATTERY, BILATERAL, GPS_LABELS, BLOCKS, GPS_METRICS, GPS_RTS,
-    DEFAULT_LISTS, ADDONS, REGION_SPEC,
+    DEFAULT_LISTS, ADDONS, REGION_SPEC, PATHWAY: AVAIL,
     regionTitle, blockTitle, isNum, isSpare, isGpsTest, isManual, uid,
     dnum, todayNum, todayIso, setToday, isoFromNum, fmtDate, weekOf,
     fmtInt, fmt1, fmtPct, fmtNum, fmtSigned,
     newPlayer, newRegion, newBlockRow, newStatusRow, newSession, newGrowthRow, calcGrowth, newWellnessRow, calcWellness, WELLNESS, newPerfRow, newPerfMetric, calcPerf, newStrength, newLift, newLiftRow, e1rm, calcStrength, normalizePlayer, examplePlayer,
-    availGroup, amberAvailable, migrateAvailList, lsi, calcBlock, calcGps, calcRegion, calcStatus, calcPlayer, headline, maturity, lsiSeries, slotSeries,
+    availGroup, amberAvailable, stageIndex, migrateAvail, migrateAvailList, lsi, calcBlock, calcGps, calcRegion, calcStatus, calcPlayer, headline, maturity, lsiSeries, slotSeries,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Calc;
   else root.Calc = Calc;

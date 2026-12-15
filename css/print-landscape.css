@@ -1,0 +1,2 @@
+/* page size for printing the dashboard tabs (switched off while the handover report is open) */
+@page { size: A4 landscape; margin: 8mm; }
